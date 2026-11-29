@@ -153,60 +153,36 @@ export class BusinessesService {
           const tenantId = tenantDoc.id;
           const tenantData = tenantDoc.data() || {};
 
-          // Fetch subcollection 'services': /tenants/{tenantId}/services
-          const servicesSnap = await db
-            .collection("tenants")
-            .doc(tenantId)
-            .collection("services")
-            .get();
-
+          // The managed catalog comes from PostgreSQL, even when it is empty.
+          const storedBusiness = await this.prisma.business.findUnique({
+            where: { id: tenantId },
+            select: { services: { where: { deletedAt: null } } },
+          });
           const services: Array<Record<string, any>> = [];
-          if (servicesSnap && servicesSnap.docs) {
-            servicesSnap.docs.forEach((doc: any) => {
-              services.push({
-                id: doc.id,
-                ...doc.data(),
-              });
-            });
-          }
-
-          // Fallback: check root 'services' collection if subcollection was empty
-          if (services.length === 0) {
-            const rootServicesSnap = await db
+          if (storedBusiness) {
+            services.push(
+              ...storedBusiness.services.map((service) => ({
+                id: service.id,
+                name: service.name,
+                description: service.description || "",
+                duration: service.duration,
+                price: service.price,
+                category: "General",
+              })),
+            );
+          } else {
+            // Tenants that still exist only in Firestore keep their legacy catalog.
+            const subcollection = await db
+              .collection("tenants")
+              .doc(tenantId)
               .collection("services")
-              .where("businessId", "==", tenantId)
               .get();
+            const catalog = subcollection.docs?.length
+              ? subcollection
+              : await db.collection("services").where("businessId", "==", tenantId).get();
 
-            if (rootServicesSnap && rootServicesSnap.docs) {
-              rootServicesSnap.docs.forEach((doc: any) => {
-                services.push({
-                  id: doc.id,
-                  ...doc.data(),
-                });
-              });
-            }
-          }
-
-          // Fallback: check Prisma services if still empty
-          if (services.length === 0) {
-            try {
-              const prismaServices = await this.prisma.service.findMany({
-                where: { businessId: tenantId },
-              });
-              if (prismaServices && prismaServices.length > 0) {
-                services.push(
-                  ...prismaServices.map((s) => ({
-                    id: s.id,
-                    name: s.name,
-                    description: s.description || "",
-                    duration: s.duration,
-                    price: s.price,
-                    category: "General",
-                  })),
-                );
-              }
-            } catch {
-              // Ignore prisma error
+            for (const doc of catalog.docs ?? []) {
+              services.push({ id: doc.id, ...doc.data() });
             }
           }
 
@@ -272,14 +248,14 @@ export class BusinessesService {
         ],
       },
       include: {
-        services: true,
+        services: { where: { deletedAt: null } },
         employees: true,
       },
     });
 
     if (!business) {
       const allBusinesses = await this.prisma.business.findMany({
-        include: { services: true, employees: true },
+        include: { services: { where: { deletedAt: null } }, employees: true },
       });
       const targetSlug = trimmedIdentifier.toLowerCase().replace(/[^a-z0-9]+/g, "-");
       business =
@@ -452,7 +428,7 @@ export class BusinessesService {
 
     const businesses = await this.prisma.business.findMany({
       include: {
-        services: true,
+        services: { where: { deletedAt: null } },
       },
     });
 

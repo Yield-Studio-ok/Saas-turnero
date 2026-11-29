@@ -175,6 +175,19 @@ describe("BusinessesService & BusinessesController - Public Query", () => {
       expect(result.services).toHaveLength(2);
     });
 
+    it("keeps an empty managed catalog instead of returning legacy services", async () => {
+      mockPrisma.business.findUnique.mockResolvedValue({ services: [] });
+
+      const result = await service.getPublicProfile("tenant-123");
+
+      expect(mockPrisma.business.findUnique).toHaveBeenCalledWith({
+        where: { id: "tenant-123" },
+        select: { services: { where: { deletedAt: null } } },
+      });
+      expect(mockServicesSubcollection.get).not.toHaveBeenCalled();
+      expect(result.services).toEqual([]);
+    });
+
     it("should fallback to Prisma if Firestore is not enabled", async () => {
       mockFirebase.isEnabled.mockReturnValue(false);
 
@@ -207,7 +220,7 @@ describe("BusinessesService & BusinessesController - Public Query", () => {
           ],
         },
         include: {
-          services: true,
+          services: { where: { deletedAt: null } },
           employees: true,
         },
       });

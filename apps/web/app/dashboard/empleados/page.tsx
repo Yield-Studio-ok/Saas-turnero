@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { apiFetch } from "@/lib/api";
-import { Users, Plus, Mail, Phone, Clock, Sparkles } from "lucide-react";
+import { Users, Plus, Mail, Phone, Clock, Sparkles, AlertCircle } from "lucide-react";
 import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
 
 interface EmpleadoItem {
@@ -14,52 +14,102 @@ interface EmpleadoItem {
   isClockedIn: boolean;
 }
 
-export default function EmpleadosPage() {
-  const { user, token } = useAuth();
-  const businessId = user?.tenantId;
+interface EmployeeEntry {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  shifts: { id: string }[];
+}
 
-  const [empleados, setEmpleados] = useState<EmpleadoItem[]>([]);
-  const [loading, setLoading] = useState(false);
+export default function EmpleadosPage() {
+  const { user, token, loading } = useAuth();
+
+  if (loading) return null;
+  if (!user?.tenantId || !token) {
+    return <p role="alert">Inicia sesión en un negocio para consultar su equipo.</p>;
+  }
+
+  return <Empleados key={user.tenantId} businessId={user.tenantId} token={token} />;
+}
+
+function Empleados({ businessId, token }: { businessId: string; token: string }) {
+  const [empleados, setEmpleados] = useState<EmpleadoItem[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [readError, setReadError] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [formData, setFormData] = useState({ nombre: "", email: "", telefono: "" });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [itemToDelete, setItemToDelete] = useState<EmpleadoItem | null>(null);
-  const [notification, setNotification] = useState<string | null>(null);
+  const [notification, setNotification] = useState<{ message: string; error?: boolean } | null>(
+    null,
+  );
+  const notificationTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const readRequest = useRef<AbortController | null>(null);
+  const writing = useRef(false);
 
-  const triggerNotification = (msg: string) => {
-    setNotification(msg);
-    setTimeout(() => setNotification(null), 3000);
+  const triggerNotification = (message: string, error = false) => {
+    clearTimeout(notificationTimer.current);
+    setNotification({ message, error });
+    notificationTimer.current = setTimeout(() => setNotification(null), error ? 6000 : 3000);
   };
 
   const loadEmpleados = useCallback(async () => {
-    if (!businessId) return;
+    readRequest.current?.abort();
+    const request = new AbortController();
+    readRequest.current = request;
     setLoading(true);
-    try {
-      const data = await apiFetch<any[]>(`/employees?businessId=${businessId}`, {
-        token: token || undefined,
-      });
 
-      if (Array.isArray(data)) {
-        setEmpleados(
-          data.map((emp) => ({
-            id: String(emp.id),
-            nombre: emp.name || "",
-            email: emp.email || "",
-            telefono: emp.phone || "",
-            isClockedIn: Array.isArray(emp.shifts) && emp.shifts.length > 0,
-          })),
-        );
-      }
-    } catch (err: any) {
-      console.error("Error loading employees:", err);
+    try {
+      const data = await apiFetch<EmployeeEntry[]>(
+        `/employees/manage?businessId=${encodeURIComponent(businessId)}`,
+        {
+          token,
+          signal: request.signal,
+          cache: "no-store",
+        },
+      );
+      if (request.signal.aborted) return;
+      if (!Array.isArray(data)) throw new Error("Invalid employee list");
+
+      setEmpleados(
+        data.map((employee) => ({
+          id: employee.id,
+          nombre: employee.name,
+          email: employee.email ?? "",
+          telefono: employee.phone ?? "",
+          isClockedIn: employee.shifts.length > 0,
+        })),
+      );
+      setReadError(false);
+    } catch {
+      if (!request.signal.aborted) setReadError(true);
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
   }, [businessId, token]);
 
   useEffect(() => {
-    loadEmpleados();
+    void loadEmpleados();
+    return () => {
+      readRequest.current?.abort();
+      clearTimeout(notificationTimer.current);
+    };
   }, [loadEmpleados]);
+
+  const runMutation = async (action: () => Promise<void>, errorMessage: string) => {
+    if (writing.current) return;
+    writing.current = true;
+    try {
+      await action();
+      await loadEmpleados();
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "";
+      triggerNotification(detail ? `${errorMessage} ${detail}` : errorMessage, true);
+    } finally {
+      writing.current = false;
+    }
+  };
 
   const handleOpenModal = (empleado?: EmpleadoItem) => {
     if (empleado) {
@@ -76,86 +126,58 @@ export default function EmpleadosPage() {
     setShowModal(true);
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!businessId) {
-      triggerNotification("No se encontró el identificador del negocio.");
-      return;
-    }
-
-    try {
-      if (editingId) {
-        await apiFetch(`/employees/${editingId}`, {
-          method: "PATCH",
-          token: token || undefined,
-          body: JSON.stringify({
-            name: formData.nombre,
-            email: formData.email.trim(),
-            phone: formData.telefono.trim(),
-          }),
-        });
-        triggerNotification("Empleado actualizado con éxito.");
-      } else {
-        await apiFetch("/employees", {
-          method: "POST",
-          token: token || undefined,
-          body: JSON.stringify({
-            name: formData.nombre,
-            email: formData.email.trim(),
-            phone: formData.telefono.trim(),
-            businessId,
-          }),
-        });
-        triggerNotification("Empleado añadido al equipo.");
-      }
+  const handleSave = (event: React.FormEvent) => {
+    event.preventDefault();
+    void runMutation(async () => {
+      await apiFetch(editingId ? `/employees/${editingId}` : "/employees", {
+        method: editingId ? "PATCH" : "POST",
+        token,
+        body: JSON.stringify({
+          name: formData.nombre,
+          email: formData.email.trim(),
+          phone: formData.telefono.trim(),
+          ...(editingId ? {} : { businessId }),
+        }),
+      });
+      triggerNotification(
+        editingId ? "Empleado actualizado con éxito." : "Empleado añadido al equipo.",
+      );
       setShowModal(false);
-      await loadEmpleados();
-    } catch (err: any) {
-      console.error("Error saving employee:", err);
-      triggerNotification(err.message || "Error al guardar el empleado.");
-    }
+    }, "No se pudo guardar el empleado.");
   };
 
-  const handleConfirmDelete = async () => {
+  const handleConfirmDelete = () => {
     if (!itemToDelete) return;
-    try {
-      await apiFetch(`/employees/${itemToDelete.id}`, {
-        method: "DELETE",
-        token: token || undefined,
-      });
-      setEmpleados((prev) => prev.filter((emp) => emp.id !== itemToDelete.id));
-      triggerNotification(`Empleado "${itemToDelete.nombre}" eliminado.`);
-    } catch (err: any) {
-      console.error("Error deleting employee:", err);
-      triggerNotification(err.message || "Error al eliminar el empleado.");
-    } finally {
+
+    const { id, nombre } = itemToDelete;
+    void runMutation(async () => {
+      await apiFetch(`/employees/${id}`, { method: "DELETE", token });
+      triggerNotification(`Empleado "${nombre}" eliminado.`);
       setItemToDelete(null);
-    }
+    }, "No se pudo eliminar el empleado.");
   };
 
-  const handleToggleShift = async (id: string) => {
-    setEmpleados((prev) =>
-      prev.map((emp) => (emp.id === id ? { ...emp, isClockedIn: !emp.isClockedIn } : emp)),
-    );
-    try {
-      await apiFetch(`/employees/${id}/shift`, {
-        method: "POST",
-        token: token || undefined,
-      });
+  const handleToggleShift = (id: string) => {
+    void runMutation(async () => {
+      await apiFetch(`/employees/${id}/shift`, { method: "POST", token });
       triggerNotification("Estado de fichaje actualizado.");
-    } catch (error) {
-      console.error(error);
-      await loadEmpleados();
-    }
+    }, "No se pudo actualizar el estado de fichaje.");
   };
 
   return (
     <div className="space-y-6 max-w-6xl">
       {/* Toast Notification */}
       {notification && (
-        <div className="fixed top-6 right-6 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2 text-sm border border-slate-700 animate-in fade-in slide-in-from-top-4">
-          <Sparkles className="w-4 h-4 text-emerald-400" />
-          <span>{notification}</span>
+        <div
+          role={notification.error ? "alert" : "status"}
+          className="fixed top-6 right-6 z-[60] bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2 text-sm border border-slate-700 animate-in fade-in slide-in-from-top-4"
+        >
+          {notification.error ? (
+            <AlertCircle className="w-4 h-4 text-rose-400" />
+          ) : (
+            <Sparkles className="w-4 h-4 text-emerald-400" />
+          )}
+          <span>{notification.message}</span>
         </div>
       )}
 
@@ -176,14 +198,32 @@ export default function EmpleadosPage() {
         </button>
       </div>
 
+      {readError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+        >
+          <AlertCircle className="h-4 w-4" />
+          <p>No se pudo cargar el equipo de trabajo.</p>
+          <button
+            type="button"
+            onClick={() => void loadEmpleados()}
+            disabled={loading}
+            className="font-semibold underline disabled:opacity-50"
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
+
       {/* Table */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        {loading ? (
+        {loading && empleados === null ? (
           <div className="p-12 text-center text-slate-400">
             <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
             <p className="text-sm">Cargando equipo de trabajo...</p>
           </div>
-        ) : empleados.length === 0 ? (
+        ) : empleados === null ? null : empleados.length === 0 ? (
           <div className="p-12 text-center text-slate-400">
             <Users className="w-12 h-12 mx-auto stroke-1 text-slate-300 mb-3" />
             <p className="font-medium text-slate-600">No hay empleados registrados</p>

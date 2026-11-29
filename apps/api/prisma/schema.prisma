@@ -101,8 +101,10 @@ model Service {
   business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
   createdAt    DateTime      @default(now()) @map("created_at")
   updatedAt    DateTime      @updatedAt @map("updated_at")
+  deletedAt    DateTime?     @map("deleted_at")
   appointments Appointment[]
 
+  @@index([businessId, deletedAt])
   @@map("services")
 }
 
@@ -156,7 +158,9 @@ model Product {
   sales       ProductSale[]
   createdAt   DateTime      @default(now()) @map("created_at")
   updatedAt   DateTime      @updatedAt @map("updated_at")
+  deletedAt    DateTime?     @map("deleted_at")
 
+  @@index([businessId, deletedAt])
   @@map("products")
 }
 
