@@ -222,7 +222,7 @@ export interface CreateAppointmentDto {
   businessId?: string;
   serviceId: string;
   serviceName?: string;
-  employeeId?: string;
+  employeeId: string;
   employeeName?: string;
   date: string; // YYYY-MM-DD
   startTime: string; // HH:mm
@@ -238,10 +238,62 @@ export interface CreateAppointmentDto {
   localId?: string;
 }
 
+type ApiAppointment = {
+  id: string;
+  businessId: string;
+  employeeId: string;
+  serviceId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  status: string;
+  customerName: string;
+  customerPhone: string | null;
+  customerEmail: string;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+  service: { name: string; duration: number; price: number };
+  employee: { name: string };
+};
+
+type StaffMember = { id: string; name: string };
+
 /**
  * Servicio cliente para comunicación con los endpoints de turnos en el backend NestJS (Ticket 28 y 21).
  */
 export class AppointmentsService {
+  static async list(
+    businessId: string,
+    token: string,
+    filters: { date?: string; employeeId?: string } = {},
+    signal?: AbortSignal,
+  ): Promise<Appointment[]> {
+    const searchParams = new URLSearchParams({ businessId });
+    if (filters.date) searchParams.set("date", filters.date);
+    if (filters.employeeId) searchParams.set("employeeId", filters.employeeId);
+    const data = await apiFetch<ApiAppointment[]>(`/appointments?${searchParams}`, {
+      token,
+      signal,
+    });
+    return data.map((appointment) => ({
+      ...appointment,
+      localId: appointment.businessId,
+      tenantId: appointment.businessId,
+      employeeName: appointment.employee.name,
+      serviceName: appointment.service.name,
+      duration: appointment.service.duration,
+      price: appointment.service.price,
+      customerPhone: appointment.customerPhone ?? undefined,
+      notes: appointment.notes ?? undefined,
+    }));
+  }
+
+  static listStaff(businessId: string, token: string, signal?: AbortSignal) {
+    const searchParams = new URLSearchParams({ businessId });
+    return apiFetch<StaffMember[]>(`/appointments/staff?${searchParams}`, { token, signal });
+  }
+
   /**
    * Invoca el endpoint transaccional del backend para crear un turno (POST /appointments - Ticket 28 / Ticket 22).
    * Valida disponibilidad mediante el motor y asegura persistencia atómica en la base de datos.
@@ -249,10 +301,18 @@ export class AppointmentsService {
   static async create(
     dto: CreateAppointmentDto,
     token?: string,
-  ): Promise<{ id: string; [key: string]: any }> {
+    mode: "customer" | "staff" = "customer",
+  ): Promise<{ id: string }> {
     const businessId = dto.businessId || dto.localId;
     if (!businessId) {
       throw new Error("businessId es requerido para crear una reserva");
+    }
+
+    if (!dto.serviceId || !dto.employeeId) {
+      throw new Error("Seleccioná un servicio y un profesional para crear la reserva");
+    }
+    if (mode === "staff" && !token) {
+      throw new Error("Iniciá sesión para crear un turno desde la agenda");
     }
 
     // Aseguramos que el payload contenga únicamente businessId y campos válidos aceptados por el backend.
@@ -260,7 +320,7 @@ export class AppointmentsService {
     const payload: Record<string, any> = {
       businessId,
       serviceId: dto.serviceId,
-      employeeId: dto.employeeId || "general",
+      employeeId: dto.employeeId,
       date: dto.date,
       startTime: dto.startTime,
       endTime: dto.endTime,
@@ -290,7 +350,7 @@ export class AppointmentsService {
       payload.price = Number(dto.price);
     }
 
-    return apiFetch<{ id: string; [key: string]: any }>("/appointments", {
+    return apiFetch<{ id: string }>(mode === "staff" ? "/appointments/staff" : "/appointments", {
       method: "POST",
       body: JSON.stringify(payload),
       token,
@@ -300,10 +360,11 @@ export class AppointmentsService {
   /**
    * Cancela un turno por ID a través del backend (PATCH /appointments/:id/cancel - Ticket 21).
    */
-  static async cancel(id: string, reason?: string): Promise<{ id: string; [key: string]: any }> {
-    return apiFetch<{ id: string; [key: string]: any }>(`/appointments/${id}/cancel`, {
+  static async cancel(id: string, token: string, reason?: string) {
+    return apiFetch<{ id: string }>(`/appointments/${encodeURIComponent(id)}/cancel`, {
       method: "PATCH",
       body: JSON.stringify(reason ? { reason } : {}),
+      token,
     });
   }
 
@@ -313,18 +374,20 @@ export class AppointmentsService {
   static async complete(
     id: string,
     payload: { status: string; paidAmount?: number; tip?: number },
-  ): Promise<{ id: string; [key: string]: any }> {
-    return apiFetch<{ id: string; [key: string]: any }>(`/appointments/${id}/complete`, {
+    token: string,
+  ) {
+    return apiFetch<{ id: string }>(`/appointments/${encodeURIComponent(id)}/complete`, {
       method: "PATCH",
       body: JSON.stringify(payload),
+      token,
     });
   }
 
   /**
    * Obtiene la información de un turno por ID (GET /appointments/:id).
    */
-  static async getById(id: string): Promise<Appointment | any> {
-    return apiFetch(`/appointments/${id}`);
+  static async getById(id: string, token: string) {
+    return apiFetch(`/appointments/${encodeURIComponent(id)}`, { token });
   }
 }
 
@@ -337,6 +400,7 @@ export async function createAppointment(
   localId: string,
   input: CreateAppointmentInput,
   token?: string,
+  mode: "customer" | "staff" = "customer",
 ): Promise<string> {
   const duration = input.duration ?? 30;
   const date = formatDateToYYYYMMDD(input.date);
@@ -345,14 +409,14 @@ export async function createAppointment(
     input.customerEmail?.trim() ||
     `${input.customerPhone?.replace(/\D/g, "") || "cliente"}@notificaciones.local`;
 
-  const businessId = (input as any).businessId || input.localId || localId;
+  const businessId = input.localId || localId;
 
   const dto: CreateAppointmentDto = {
     businessId,
     serviceId: input.serviceId,
-    serviceName: (input as any).serviceName,
-    employeeId: input.employeeId || "general",
-    employeeName: (input as any).employeeName,
+    serviceName: input.serviceName,
+    employeeId: input.employeeId,
+    employeeName: input.employeeName,
     date,
     startTime: input.startTime,
     endTime,
@@ -365,12 +429,10 @@ export async function createAppointment(
     price: input.price,
   };
 
-  // 1. Invocar endpoint transaccional del backend (POST /appointments)
-  // Sin fallback bloqueante a Firestore para evitar timeouts de 5 minutos por sockets colgados
-  const result = await AppointmentsService.create(dto, token);
-  if (result && result.id) {
-    return result.id;
+  const result = await AppointmentsService.create(dto, token, mode);
+  if (!result?.id) {
+    throw new Error("La API no confirmó la reserva");
   }
 
-  return `TRN-${Math.floor(100000 + Math.random() * 900000)}`;
+  return result.id;
 }

@@ -180,9 +180,9 @@ export default function ReviewsDashboard() {
   }, [businessId, user, isEmployee, token]);
 
   useEffect(() => {
-    if (!businessId) return;
-    apiFetch<any[]>(`/appointments?businessId=${businessId}`, {
-      token: token || undefined,
+    if (!user?.tenantId || !token) return;
+    apiFetch<any[]>(`/appointments?businessId=${encodeURIComponent(user.tenantId)}`, {
+      token,
     })
       .then((data) => {
         if (Array.isArray(data)) {
@@ -203,7 +203,7 @@ export default function ReviewsDashboard() {
       .catch((err) => {
         console.warn("Aviso al cargar clientes atendidos:", err);
       });
-  }, [businessId, token]);
+  }, [user?.tenantId, token]);
 
   const handleSaveLoyaltySettings = (e: React.FormEvent) => {
     e.preventDefault();

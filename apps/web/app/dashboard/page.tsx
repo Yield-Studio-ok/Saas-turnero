@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useAuth } from "../../lib/auth-context";
+import { useAuth, type ExtendedUser } from "../../lib/auth-context";
 import { apiFetch } from "../../lib/api";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import {
@@ -19,13 +19,10 @@ import {
 
 import { useDailyAppointments } from "../../hooks/useDailyAppointments";
 
-function EmployeeDashboardHome({ user }: { user: any }) {
-  const employeeName = user?.name || (user?.email ? user.email.split("@")[0] : "Empleado");
-  const tenantId = user?.tenantId || "demo-tenant";
-  const employeeId = user?.employeeId || "emp1";
-
-  const { appointments, loading } = useDailyAppointments(tenantId, new Date(), {
-    employeeId,
+function EmployeeDashboardHome({ user, token }: { user: ExtendedUser; token: string | null }) {
+  const employeeName = user.name || user.email.split("@")[0] || "Empleado";
+  const { appointments, loading, error } = useDailyAppointments(user.tenantId, new Date(), {
+    token,
   });
 
   const completedCount = appointments.filter((a) => a.status === "completed").length;
@@ -128,6 +125,10 @@ function EmployeeDashboardHome({ user }: { user: any }) {
 
         {loading ? (
           <div className="p-8 text-center text-slate-400 text-sm">Cargando citas de hoy...</div>
+        ) : error || !user.tenantId ? (
+          <p role="alert" className="p-8 text-center text-rose-700 text-sm">
+            No pudimos cargar tu agenda. Verificá con tu negocio que tu cuenta esté vinculada.
+          </p>
         ) : appointments.length === 0 ? (
           <div className="p-10 text-center">
             <CalendarCheck className="w-10 h-10 text-slate-300 mx-auto mb-2" />
@@ -194,21 +195,39 @@ function EmployeeDashboardHome({ user }: { user: any }) {
   );
 }
 
+type DashboardAnalytics = {
+  totalRevenue: number;
+  totalAppointments: number;
+  noShowAppointments: number;
+  absenteeismRate: number;
+};
+
 export default function DashboardPage() {
   const { user, token, loading } = useAuth();
-  const [analytics, setAnalytics] = useState<any>(null);
-  const [error, setError] = useState("");
+  const [result, setResult] = useState<{
+    token: string;
+    data?: DashboardAnalytics;
+    error?: string;
+  } | null>(null);
 
   const isEmployee = user?.role === "employee";
+  const canViewAnalytics = user?.role === "owner" || user?.role === "superadmin";
 
   useEffect(() => {
-    if (isEmployee) return;
-    if (token) {
-      apiFetch("/businesses/my-analytics/data", { token })
-        .then((data: any) => setAnalytics(data))
-        .catch((err) => setError(err.message));
-    }
-  }, [token, isEmployee]);
+    if (!canViewAnalytics || !token) return;
+    const controller = new AbortController();
+    apiFetch<DashboardAnalytics>("/businesses/my-analytics/data", {
+      token,
+      signal: controller.signal,
+    })
+      .then((data) => {
+        if (!controller.signal.aborted) setResult({ token, data });
+      })
+      .catch((err: Error) => {
+        if (!controller.signal.aborted) setResult({ token, error: err.message });
+      });
+    return () => controller.abort();
+  }, [token, canViewAnalytics]);
 
   if (loading)
     return (
@@ -217,9 +236,13 @@ export default function DashboardPage() {
       </div>
     );
 
-  if (isEmployee) {
-    return <EmployeeDashboardHome user={user} />;
+  if (isEmployee && user) {
+    return <EmployeeDashboardHome user={user} token={token} />;
   }
+
+  const current = result?.token === token && canViewAnalytics ? result : null;
+  const analytics = current?.data;
+  const error = current?.error;
 
   const chartData = analytics
     ? [

@@ -1,8 +1,20 @@
-import { NotFoundException } from "@nestjs/common";
+import { ForbiddenException, NotFoundException } from "@nestjs/common";
+import type { Request } from "express";
+import type { AuthUser } from "../auth/auth.types";
 import { AppointmentsService } from "./appointments.service";
 import { AppointmentsController } from "./appointments.controller";
 
-describe("Appointments Cancellation (Ticket 21)", () => {
+const owner = { uid: "owner-1", email: "owner@fixture.test", role: "owner", tenantId: "biz-1" };
+const employee: AuthUser = {
+  uid: "user-juan",
+  email: "juan@fixture.test",
+  role: "employee",
+  tenantId: "biz-1",
+  employeeId: "emp-1",
+};
+const request = { user: owner } as Request;
+
+describe("Appointments", () => {
   let service: AppointmentsService;
   let controller: AppointmentsController;
   let mockPrisma: any;
@@ -12,7 +24,7 @@ describe("Appointments Cancellation (Ticket 21)", () => {
       appointment: {
         findUnique: jest.fn().mockResolvedValue({
           id: "appointment-123",
-          businessId: "local-1",
+          businessId: "biz-1",
           employeeId: "emp-1",
           serviceId: "srv-1",
           date: "2026-09-15",
@@ -42,6 +54,7 @@ describe("Appointments Cancellation (Ticket 21)", () => {
         update: jest.fn().mockResolvedValue({ id: "user-1", credits: 1500 }),
       },
       service: {
+        create: jest.fn(),
         findUnique: jest.fn().mockResolvedValue({
           id: "srv-1",
           name: "Corte de Pelo",
@@ -51,6 +64,8 @@ describe("Appointments Cancellation (Ticket 21)", () => {
         }),
       },
       employee: {
+        create: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([{ id: "emp-1", name: "Juan Barbero" }]),
         findUnique: jest.fn().mockResolvedValue({
           id: "emp-1",
           name: "Lucas Barber",
@@ -66,6 +81,7 @@ describe("Appointments Cancellation (Ticket 21)", () => {
         findMany: jest.fn().mockResolvedValue([{ startTime: "09:00", endTime: "20:00" }]),
       },
       business: {
+        findUnique: jest.fn().mockResolvedValue({ id: "biz-1" }),
         findFirst: jest.fn().mockResolvedValue({
           id: "biz-1",
           name: "Barberia Central",
@@ -79,10 +95,16 @@ describe("Appointments Cancellation (Ticket 21)", () => {
 
   describe("AppointmentsService.cancelAppointment", () => {
     it("should update appointment status to cancelled", async () => {
-      const result = await service.cancelAppointment("appointment-123");
+      const result = await service.cancelAppointment(owner, "appointment-123");
 
-      expect(mockPrisma.appointment.findUnique).toHaveBeenCalledWith({
-        where: { id: "appointment-123" },
+      expect(mockPrisma.appointment.findUnique).toHaveBeenLastCalledWith({
+        where: {
+          id: "appointment-123",
+          businessId: "biz-1",
+          employee: { businessId: "biz-1" },
+          service: { businessId: "biz-1" },
+          employeeId: undefined,
+        },
         include: { service: true },
       });
       expect(mockPrisma.appointment.update).toHaveBeenCalledWith({
@@ -97,7 +119,11 @@ describe("Appointments Cancellation (Ticket 21)", () => {
     });
 
     it("should store cancellationReason if provided", async () => {
-      const result = await service.cancelAppointment("appointment-123", "Cliente reprogramo");
+      const result = await service.cancelAppointment(
+        owner,
+        "appointment-123",
+        "Cliente reprogramo",
+      );
 
       expect(mockPrisma.appointment.update).toHaveBeenCalledWith({
         where: { id: "appointment-123" },
@@ -112,33 +138,41 @@ describe("Appointments Cancellation (Ticket 21)", () => {
     it("should throw NotFoundException when appointment does not exist", async () => {
       mockPrisma.appointment.findUnique.mockResolvedValue(null);
 
-      await expect(service.cancelAppointment("non-existent-id")).rejects.toThrow(NotFoundException);
+      await expect(service.cancelAppointment(owner, "non-existent-id")).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
-    it("should support cancel alias", async () => {
-      const result = await service.cancel("appointment-123");
-      expect(result.status).toBe("cancelled");
+    it("should not cancel appointments for another business", async () => {
+      mockPrisma.business.findFirst.mockResolvedValue(null);
+
+      await expect(service.cancelAppointment(owner, "appointment-123")).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(mockPrisma.appointment.update).not.toHaveBeenCalled();
     });
   });
 
   describe("AppointmentsController routes", () => {
     it("cancelAppointment PATCH should delegate to service", async () => {
-      const result = await controller.cancelAppointment("appointment-123", { reason: "test" });
+      const result = await controller.cancelAppointment(request, "appointment-123", {
+        reason: "test",
+      });
       expect(result.status).toBe("cancelled");
     });
 
     it("cancelAppointmentPost POST should delegate to service", async () => {
-      const result = await controller.cancelAppointmentPost("appointment-123");
+      const result = await controller.cancelAppointmentPost(request, "appointment-123");
       expect(result.status).toBe("cancelled");
     });
 
     it("cancelAppointmentDelete DELETE should delegate to service", async () => {
-      const result = await controller.cancelAppointmentDelete("appointment-123");
+      const result = await controller.cancelAppointmentDelete(request, "appointment-123");
       expect(result.status).toBe("cancelled");
     });
 
     it("updateOrCancel PATCH should delegate to service", async () => {
-      const result = await controller.updateOrCancel("appointment-123");
+      const result = await controller.updateOrCancel(request, "appointment-123");
       expect(result.status).toBe("cancelled");
     });
   });
@@ -163,7 +197,10 @@ describe("Appointments Cancellation (Ticket 21)", () => {
 
       const result = await service.createAppointment(dto);
 
-      expect(mockPrisma.service.findUnique).toHaveBeenCalledWith({ where: { id: "srv-1" } });
+      expect(mockPrisma.service.findUnique).toHaveBeenCalledWith({
+        where: { id: "srv-1", businessId: "biz-1", deletedAt: null },
+        select: { id: true },
+      });
       expect(mockPrisma.appointment.create).toHaveBeenCalledWith({
         data: {
           date: "2026-10-10",
@@ -188,20 +225,58 @@ describe("Appointments Cancellation (Ticket 21)", () => {
       expect(result.notes).toBe("Corte clasico");
     });
 
-    it("controller.create should delegate cleanly to service.createAppointment", async () => {
-      const dto = {
-        businessId: "biz-1",
-        serviceId: "srv-1",
-        employeeId: "emp-1",
-        date: "2026-10-10",
-        startTime: "11:00",
-        endTime: "11:30",
-        customerName: "Maria Garcia",
-        customerEmail: "maria@example.com",
-      };
+    it.each(["business", "service", "employee"])(
+      "rejects a missing or out-of-scope %s before writing any records",
+      async (model) => {
+        mockPrisma[model].findUnique.mockResolvedValue(null);
+        await expect(
+          service.createAppointment({
+            businessId: "biz-1",
+            serviceId: "srv-1",
+            serviceName: "Supuesto servicio local",
+            employeeId: "emp-1",
+            employeeName: "Supuesto profesional local",
+            date: "2026-10-10",
+            startTime: "11:00",
+            endTime: "11:30",
+            customerName: "Maria Garcia",
+            customerEmail: "maria@example.com",
+          }),
+        ).rejects.toThrow(NotFoundException);
+        expect(mockPrisma.appointment.create).not.toHaveBeenCalled();
+        expect(mockPrisma.service.create).not.toHaveBeenCalled();
+        expect(mockPrisma.employee.create).not.toHaveBeenCalled();
+      },
+    );
+  });
 
-      const result = await controller.create(dto);
-      expect(result.id).toBe("appt-new-1");
+  describe("Agenda scope", () => {
+    const date = "2026-10-10";
+
+    it("always includes the employee and both business relationships in the query", async () => {
+      await service.getAppointmentsByBusiness(employee, "biz-1", date);
+
+      expect(mockPrisma.appointment.findMany).toHaveBeenCalledWith({
+        where: {
+          date,
+          businessId: "biz-1",
+          employeeId: "emp-1",
+          employee: { businessId: "biz-1" },
+          service: { businessId: "biz-1" },
+        },
+        include: { employee: true, service: true },
+        orderBy: [{ date: "asc" }, { startTime: "asc" }],
+      });
+    });
+
+    it("forbids choosing a different business or employee in the query", async () => {
+      await expect(service.getAppointmentsByBusiness(employee, "biz-spa", date)).rejects.toThrow(
+        ForbiddenException,
+      );
+      await expect(
+        service.getAppointmentsByBusiness(employee, "biz-1", date, "emp-colleague"),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockPrisma.appointment.findMany).not.toHaveBeenCalled();
     });
   });
 });

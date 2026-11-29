@@ -87,14 +87,14 @@ export class BusinessesController {
   getMyAnalytics(@Req() req: Request) {
     const user = req.user as AuthUser;
     if (!user.tenantId) throw new BadRequestException("No tenant ID found for user");
-    return this.businessesService.getAnalytics(user.tenantId);
+    return this.businessesService.getAnalytics(user, user.tenantId);
   }
 
   @Get(":id/analytics")
   @ApiBearerAuth()
   @ApiOperation({ summary: "Get Business Analytics" })
-  getAnalytics(@Param("id") id: string) {
-    return this.businessesService.getAnalytics(id);
+  getAnalytics(@Req() req: Request, @Param("id") id: string) {
+    return this.businessesService.getAnalytics(req.user as AuthUser, id);
   }
 
   @Patch("my-plan")

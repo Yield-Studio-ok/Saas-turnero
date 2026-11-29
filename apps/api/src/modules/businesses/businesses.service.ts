@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
 import { FirebaseService } from "../auth/firebase.service";
+import type { AuthUser } from "../auth/auth.types";
 import { SubscriptionPlan } from "@prisma/client";
 import { CreateBusinessDto } from "./dto/create-business.dto";
 import { UpdateBusinessDto } from "./dto/update-business.dto";
@@ -334,20 +335,33 @@ export class BusinessesService {
     };
   }
 
-  async getAnalytics(businessId: string) {
-    const business = await this.prisma.business.findUnique({
-      where: { id: businessId },
+  async getAnalytics(user: AuthUser, businessId: string) {
+    if (user.role !== "owner" && user.role !== "superadmin") {
+      throw new ForbiddenException("You do not have access to business analytics");
+    }
+    const business = await this.prisma.business.findFirst({
+      where: {
+        id: businessId,
+        ...(user.role === "owner" && {
+          OR: [{ ownerId: user.uid }, { owner: { firebaseUid: user.uid } }],
+        }),
+      },
+      select: { id: true },
     });
     if (!business) throw new NotFoundException("Business not found");
 
-    const now = new Date();
-    const currentMonthStr = now.toISOString().slice(0, 7);
+    const currentMonth = new Date().toISOString().slice(0, 7);
+    const appointmentsThisMonth = {
+      businessId,
+      employee: { businessId },
+      service: { businessId },
+      date: { startsWith: currentMonth },
+    };
 
     const revenueResult = await this.prisma.appointment.aggregate({
       where: {
-        businessId,
-        status: "COMPLETED",
-        date: { startsWith: currentMonthStr },
+        ...appointmentsThisMonth,
+        status: { in: ["COMPLETED", "completed", "completado"] },
       },
       _sum: { paidAmount: true },
     });
@@ -355,7 +369,7 @@ export class BusinessesService {
 
     const statusCounts = await this.prisma.appointment.groupBy({
       by: ["status"],
-      where: { businessId, date: { startsWith: currentMonthStr } },
+      where: appointmentsThisMonth,
       _count: { id: true },
     });
 
