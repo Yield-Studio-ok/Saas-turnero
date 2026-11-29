@@ -21,8 +21,8 @@ import { useAuth } from "@/lib/auth-context";
 const navItems = [
   { name: "Inicio", href: "/dashboard", icon: Home },
   { name: "Turnos", href: "/dashboard/turnos", icon: CalendarDays },
-  { name: "Catalogo", href: "/dashboard/catalogo", icon: BookOpen },
-  { name: "Resenas", href: "/dashboard/reviews", icon: Star },
+  { name: "Catálogo", href: "/dashboard/catalogo", icon: BookOpen },
+  { name: "Reseñas", href: "/dashboard/reviews", icon: Star },
   { name: "Perfil del Local", href: "/dashboard/perfil", icon: Store },
 ];
 

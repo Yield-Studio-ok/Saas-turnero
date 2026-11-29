@@ -1,232 +1,247 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { PrismaService } from "../../prisma/prisma.service";
+import type { AuthUser } from "../auth/auth.types";
+
+const intents = {
+  appointmentsToday: /\b(cuant[oa]s|cantidad|total)\b.*\b(turnos?|citas?|reservas?)\b/,
+  serviceCount: /\b(cuant[oa]s|cantidad|total)\b.*\bservicios?\b/,
+  teamCount: /\b(cuant[oa]s|cantidad|total)\b.*\b(empleados?|profesionales|personas)\b/,
+  appointments: /\b(turnos?|citas?|agenda|reservas?)\b/,
+  availability: /\b(horarios?|disponibilidad|apertura|cierre|bloqueos?)\b/,
+  catalog: /\b(catalogo|servicios?|precios?|tarifas?|productos?)\b/,
+  team: /\b(empleados?|equipo|personal|profesionales)\b/,
+  reviews: /\b(resenas?|calificaciones?|fidelidad|puntos)\b/,
+  sales: /\b(ventas?|mostrador)\b/,
+  finances: /\b(finanzas|ingresos|ganancias|facturacion)\b/,
+  profile: /\bperfil\b/,
+  legal: /\b(legal|terminos)\b/,
+};
+
+type Intent = keyof typeof intents;
+
+const noData = "No pude verificar esa cifra para el local de tu sesión.";
+const localDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Argentina/Buenos_Aires",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 
 @Injectable()
 export class ChatbotService {
   private readonly logger = new Logger(ChatbotService.name);
-  private genAI: GoogleGenerativeAI | null = null;
+  private genAI: GoogleGenerativeAI | undefined;
 
-  constructor(private prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {}
 
-  private getGenAI(): GoogleGenerativeAI | null {
-    if (this.genAI) return this.genAI;
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (apiKey) {
-      this.genAI = new GoogleGenerativeAI(apiKey);
-      return this.genAI;
+  async ask(message: string, user: AuthUser): Promise<{ reply: string }> {
+    const isEmployee = user.role === "employee";
+    const appointments = isEmployee ? "Mis Turnos" : "Turnos";
+    const sections = isEmployee
+      ? "Inicio, Mis Turnos, Disponibilidad, Venta de Mostrador, Reseñas Mutuas y Mi Perfil"
+      : "Inicio, Turnos, Catálogo, Reseñas, Perfil del Local, Finanzas y Legal";
+    const normalized = message
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "");
+
+    if (!isEmployee && user.role !== "owner" && user.role !== "superadmin") {
+      return { reply: "El asistente del panel está disponible para dueños y empleados del local." };
     }
-    return null;
+
+    if (
+      /\b(no existe|no hay|no (veo|encuentro|tengo|aparece)|no me aparece)\b.*\b(empleados?|equipo)\b/.test(
+        normalized,
+      )
+    ) {
+      return {
+        reply: isEmployee
+          ? "Tenés razón, el menú de empleado no tiene una sección Empleados. Para consultar tus turnos entrá en Mis Turnos y para gestionar tus bloqueos usá Disponibilidad."
+          : "Tenés razón, el menú del local no tiene una sección Empleados. En Turnos podés consultar la agenda por profesional.",
+      };
+    }
+
+    if (/\b(que onda|papu|hola|buenas|buen dia|buenos dias)\b/.test(normalized)) {
+      const greeting = normalized.includes("papu")
+        ? "¡Buenas, crack!"
+        : normalized.includes("que onda")
+          ? "¡Qué onda!"
+          : "¡Hola!";
+      if (
+        normalized.trim().split(/\s+/).length <= 5 &&
+        !Object.values(intents).some((pattern) => pattern.test(normalized))
+      ) {
+        return { reply: `${greeting} Puedo ayudarte con ${appointments}. ¿Qué querés consultar?` };
+      }
+    }
+
+    const requestsNumber = /\b(cuant[oa]s?|cantidad|total)\b/.test(normalized);
+    // Forecasts, historical figures and counts of performed services need their own verified data.
+    if (
+      requestsNumber &&
+      /\b(ayer|manana|semana|mes|ano|cancelad\w*|pendient\w*|completad\w*|realizad\w*|cortes?|factur\w*|ventas?|ganancias?)\b/.test(
+        normalized,
+      )
+    ) {
+      return { reply: noData };
+    }
+
+    const localIntent = (Object.keys(intents) as Intent[]).find((intent) =>
+      intents[intent].test(normalized),
+    );
+    const intent = localIntent ?? (await this.classifyWithGemini(message, user.role, sections));
+
+    switch (intent) {
+      case "appointmentsToday":
+      case "serviceCount":
+      case "teamCount":
+        return { reply: await this.getMetric(intent, user) };
+      case "appointments":
+        return { reply: `En ${appointments} podés consultar la agenda y el estado de tus turnos.` };
+      case "availability":
+        return {
+          reply: isEmployee
+            ? "En Disponibilidad podés consultar y gestionar tus bloqueos de agenda."
+            : "En Turnos podés consultar la agenda y los horarios de los turnos por profesional.",
+        };
+      case "catalog":
+        return {
+          reply: isEmployee
+            ? "En Mis Turnos podés consultar el servicio de cada reserva. Para cambiar los servicios o precios, consultá con la persona a cargo del local."
+            : "Entrá en Catálogo y elegí Servicios para consultar o editar sus precios y duraciones.",
+        };
+      case "team":
+        return {
+          reply: isEmployee
+            ? "Podés consultar tu agenda en Mis Turnos y gestionar tus bloqueos en Disponibilidad."
+            : "En Turnos podés consultar la agenda por profesional.",
+        };
+      case "reviews":
+        return {
+          reply: isEmployee
+            ? "En Reseñas Mutuas podés consultar las calificaciones y registrar una reseña del cliente."
+            : "En Reseñas podés consultar las calificaciones de los clientes del local.",
+        };
+      case "sales":
+        return {
+          reply: isEmployee
+            ? "Entrá en Venta de Mostrador para registrar una venta."
+            : "En Finanzas podés consultar los ingresos del local.",
+        };
+      case "finances":
+        return {
+          reply: isEmployee
+            ? "Si necesitás cifras de ingresos del local, consultá con la persona a cargo."
+            : "En Finanzas podés consultar los ingresos del local.",
+        };
+      case "profile":
+        return {
+          reply: isEmployee
+            ? "En Mi Perfil podés consultar tus datos."
+            : "En Perfil del Local podés consultar y editar los datos del negocio.",
+        };
+      case "legal":
+        return {
+          reply: isEmployee
+            ? "Si necesitás información legal del local, consultá con la persona a cargo."
+            : "En Legal podés consultar los avisos del local.",
+        };
+      default:
+        return {
+          reply: requestsNumber
+            ? noData
+            : `No pude resolver esa consulta. En tu menú encontrás ${sections}. ¿Qué querés hacer?`,
+        };
+    }
   }
 
-  async ask(message: string, businessId?: string): Promise<{ reply: string }> {
-    const lowerMessage = (message || "").toLowerCase().trim();
-    const today = new Date().toISOString().split("T")[0]; // YYYY-MM-DD
+  private async getMetric(
+    intent: "appointmentsToday" | "serviceCount" | "teamCount",
+    user: AuthUser,
+  ): Promise<string> {
+    const businessId = user.tenantId;
+    const isEmployee = user.role === "employee";
+    if (!businessId || (isEmployee && intent === "teamCount")) return noData;
 
-    // 1. Gather dynamic business context
-    let contextSummary = `Fecha de hoy: ${today}. `;
     try {
-      const apptWhere: any = { date: today, status: "confirmed" };
-      if (businessId) apptWhere.businessId = businessId;
-      const turnosHoy = await this.prisma.appointment.count({ where: apptWhere });
-      contextSummary += `Turnos confirmados para hoy: ${turnosHoy}. `;
-
-      if (businessId) {
-        const business = await this.prisma.business.findUnique({
-          where: { id: businessId },
-          include: {
-            services: { select: { name: true, price: true, duration: true } },
-            employees: { select: { name: true } },
+      let employeeId: string | undefined;
+      if (isEmployee) {
+        if (!user.employeeId && !user.email) return noData;
+        const employee = await this.prisma.employee.findFirst({
+          where: {
+            businessId,
+            ...(user.employeeId ? { id: user.employeeId } : { email: user.email }),
           },
+          select: { id: true },
         });
-        if (business) {
-          contextSummary += `Negocio: ${business.name}. `;
-          if (business.services.length > 0) {
-            const servList = business.services
-              .map((s) => `${s.name} ($${s.price}, ${s.duration}min)`)
-              .join(", ");
-            contextSummary += `Servicios disponibles: ${servList}. `;
-          }
-          if (business.employees.length > 0) {
-            const empList = business.employees.map((e) => e.name).join(", ");
-            contextSummary += `Equipo de trabajo: ${empList}. `;
-          }
-        }
+        if (!employee) return noData;
+        employeeId = employee.id;
+      } else {
+        const business = await this.prisma.business.findUnique({
+          where: {
+            id: businessId,
+            ...(user.role === "owner"
+              ? { OR: [{ ownerId: user.uid }, { owner: { firebaseUid: user.uid } }] }
+              : {}),
+          },
+          select: { id: true },
+        });
+        if (!business) return noData;
       }
+
+      if (intent === "serviceCount") {
+        const count = await this.prisma.service.count({ where: { businessId, deletedAt: null } });
+        return `Servicios configurados en tu local: ${count}.`;
+      }
+      if (intent === "teamCount") {
+        const count = await this.prisma.employee.count({ where: { businessId } });
+        return `Profesionales registrados en tu local: ${count}.`;
+      }
+
+      const count = await this.prisma.appointment.count({
+        where: {
+          businessId,
+          ...(employeeId ? { employeeId } : {}),
+          date: localDate.format(new Date()),
+          status: "confirmed",
+        },
+      });
+      return isEmployee
+        ? `Tus turnos confirmados de hoy: ${count}. Podés consultarlos en Mis Turnos.`
+        : `Turnos confirmados hoy en tu local: ${count}. Podés consultarlos en Turnos.`;
     } catch {
-      // Continue without context if DB call fails
+      this.logger.warn("Could not read chatbot metrics for the session");
+      return noData;
     }
+  }
 
-    // 2. If Gemini is available, query Gemini API
-    const ai = this.getGenAI();
-    if (ai) {
-      try {
-        const model = ai.getGenerativeModel({
-          model: "gemini-1.5-flash",
-          systemInstruction:
-            "Eres el asistente inteligente de Turnero para gestión de citas, servicios y negocios. Respondes de forma concisa, cordial y útil a los dueños de negocios, clientes y administradores sobre sus turnos, servicios y operaciones. Si el usuario pregunta por datos del negocio o de hoy, usa el contexto proporcionado con exactitud. Sé proactivo y breve.",
-        });
+  private async classifyWithGemini(
+    message: string,
+    role: string,
+    sections: string,
+  ): Promise<Intent | undefined> {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) return undefined;
 
-        const prompt = `${contextSummary ? `[Contexto actual del negocio: ${contextSummary}]\n` : ""}Pregunta del usuario: ${message}`;
-        const result = await model.generateContent(prompt);
-        const reply = result.response.text();
-        if (reply && reply.trim().length > 0) {
-          return { reply: reply.trim() };
-        }
-      } catch (geminiError) {
-        this.logger.error(
-          "Error querying Gemini API, falling back to rule-based logic",
-          geminiError,
-        );
-      }
-    }
-
-    // 3. Fallback logic when Gemini is disabled or fails
     try {
-      // Preguntas específicas sobre empleados (ej. Juan y cortes)
-      if (lowerMessage.includes("cortes") && lowerMessage.includes("juan")) {
-        const juan = await this.prisma.employee.findFirst({
-          where: { name: { contains: "juan", mode: "insensitive" } },
-        });
-
-        if (juan) {
-          const cortesHoy = await this.prisma.appointment.count({
-            where: {
-              employeeId: juan.id,
-              date: today,
-              status: "confirmed",
-            },
-          });
-          return {
-            reply: `Según mis datos en la base, Juan ha realizado ${cortesHoy} cortes hoy.`,
-          };
-        } else {
-          return { reply: "No encontré a ningún empleado llamado Juan en la base de datos." };
-        }
-      }
-
-      // Preguntas sobre turnos o citas
-      if (lowerMessage.includes("turnos") || lowerMessage.includes("citas")) {
-        const turnosHoy = await this.prisma.appointment.count({
-          where: { date: today, status: "confirmed" },
-        });
-        return { reply: `Hoy tienes ${turnosHoy} turnos programados en total.` };
-      }
-
-      // Preguntas habituales del negocio: Servicios y precios
-      if (
-        lowerMessage.includes("servicio") ||
-        lowerMessage.includes("servicios") ||
-        lowerMessage.includes("precio") ||
-        lowerMessage.includes("precios") ||
-        lowerMessage.includes("tarifa") ||
-        lowerMessage.includes("tarifas")
-      ) {
-        try {
-          const count = await this.prisma?.service?.count?.();
-          if (typeof count === "number") {
-            return {
-              reply: `Tienes ${count} servicio(s) configurado(s). Puedes gestionar precios, nombres y duraciones desde el panel de Servicios.`,
-            };
-          }
-        } catch {}
-        return {
-          reply:
-            "Puedes gestionar y consultar tus servicios, precios y duraciones desde el menú de Servicios en el dashboard.",
-        };
-      }
-
-      // Preguntas habituales del negocio: Horarios
-      if (
-        lowerMessage.includes("horario") ||
-        lowerMessage.includes("horarios") ||
-        lowerMessage.includes("atencion") ||
-        lowerMessage.includes("atención") ||
-        lowerMessage.includes("apertura") ||
-        lowerMessage.includes("cierre")
-      ) {
-        return {
-          reply:
-            "Puedes consultar y configurar los horarios de atención de tu negocio y la disponibilidad de tus empleados en la sección de Horarios del dashboard.",
-        };
-      }
-
-      // Preguntas habituales del negocio: Empleados / Equipo
-      if (
-        lowerMessage.includes("empleado") ||
-        lowerMessage.includes("empleados") ||
-        lowerMessage.includes("equipo") ||
-        lowerMessage.includes("personal")
-      ) {
-        try {
-          const count = await this.prisma?.employee?.count?.();
-          if (typeof count === "number") {
-            return {
-              reply: `Actualmente cuentas con ${count} miembro(s) en tu equipo. Puedes gestionar sus perfiles y agendas en la sección de Empleados.`,
-            };
-          }
-        } catch {}
-        return {
-          reply:
-            "Puedes ver y coordinar a los profesionales de tu equipo desde la sección de Empleados del dashboard.",
-        };
-      }
-
-      // Preguntas habituales del negocio: Reseñas / Fidelidad
-      if (
-        lowerMessage.includes("reseña") ||
-        lowerMessage.includes("reseñas") ||
-        lowerMessage.includes("calificaci") ||
-        lowerMessage.includes("fidelidad") ||
-        lowerMessage.includes("puntos")
-      ) {
-        return {
-          reply:
-            "Puedes consultar las calificaciones de tus clientes y gestionar el programa de puntos de fidelidad desde el módulo de Reseñas.",
-        };
-      }
-
-      // Saludos informales cordiales
-      if (lowerMessage.includes("papu")) {
-        return {
-          reply:
-            "¡Buenas, crack! Hola, soy el Asistente de IA de tu dashboard. Puedo ayudarte con métricas, turnos y consultas de tus empleados. ¿Qué necesitas saber?",
-        };
-      }
-
-      if (lowerMessage.includes("que onda") || lowerMessage.includes("qué onda")) {
-        return {
-          reply:
-            "¡Qué onda! Hola, soy el Asistente de IA de tu dashboard. Puedo ayudarte con el estado de tus turnos, empleados y métricas del negocio. ¿Qué necesitas saber?",
-        };
-      }
-
-      if (
-        lowerMessage.includes("buenas") ||
-        lowerMessage.includes("buen dia") ||
-        lowerMessage.includes("buen día") ||
-        lowerMessage.includes("buenos dias") ||
-        lowerMessage.includes("buenos días")
-      ) {
-        return {
-          reply:
-            "¡Buenas! Hola, soy el Asistente de IA de tu dashboard. Puedo ayudarte con métricas, turnos y consultas de tus empleados. ¿Qué necesitas saber?",
-        };
-      }
-
-      if (lowerMessage.includes("hola")) {
-        return {
-          reply:
-            "Hola, soy el Asistente de IA de tu dashboard. Puedo ayudarte con métricas y consultas de tus empleados. ¿Qué necesitas saber?",
-        };
-      }
-    } catch (err) {
-      this.logger.error("Error in chatbot fallback logic", err);
+      this.genAI ??= new GoogleGenerativeAI(apiKey);
+      const model = this.genAI.getGenerativeModel({
+        model: "gemini-3.5-flash-lite",
+        systemInstruction: [
+          "Clasificá la consulta para el asistente del panel Turnero.",
+          `Rol de la sesión: ${role}. Secciones del menú: ${sections}.`,
+          `Devolvé solamente uno de estos códigos: ${Object.keys(intents).join(", ")}, unknown.`,
+          "appointmentsToday sirve únicamente para la cantidad de turnos confirmados de hoy. serviceCount y teamCount son cantidades totales de servicios y personal registrados en el local.",
+          "Usá unknown si se pide un dato diferente, faltan detalles o la consulta no corresponde a estos temas. Nunca devuelvas cifras, datos de negocio ni texto adicional.",
+        ].join("\n"),
+      });
+      const result = await model.generateContent(message, { signal: AbortSignal.timeout(5000) });
+      const intent = result.response.text().trim();
+      if (Object.prototype.hasOwnProperty.call(intents, intent)) return intent as Intent;
+    } catch {
+      this.logger.warn("Gemini did not classify the chatbot message");
     }
-
-    return {
-      reply:
-        "Actualmente no pude procesar tu solicitud con el asistente de IA. Puedes consultar tus turnos, servicios, empleados y métricas desde el menú lateral, o preguntarme sobre los turnos de hoy.",
-    };
+    return undefined;
   }
 }
