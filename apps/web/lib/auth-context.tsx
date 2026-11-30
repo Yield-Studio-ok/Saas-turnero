@@ -1,7 +1,9 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { apiFetch } from "./api";
+import { onIdTokenChanged, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { ApiError, apiFetch } from "./api";
+import { auth } from "./firebase";
 import { identifyUser, resetUser, captureEvent } from "./posthog";
 
 export type ExtendedUser = {
@@ -24,6 +26,8 @@ interface AuthContextType {
   switchMockUser?: (key: any) => void;
 }
 
+const firebaseEnabled = Boolean(process.env.NEXT_PUBLIC_FIREBASE_API_KEY);
+
 const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -43,59 +47,97 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (firebaseEnabled) {
+      let active = true;
+      const unsubscribe = onIdTokenChanged(auth, async (firebaseUser) => {
+        if (!firebaseUser) {
+          setToken(null);
+          setUser(null);
+          setLoading(false);
+          return;
+        }
+
+        try {
+          const accessToken = await firebaseUser.getIdToken();
+          const profile = await apiFetch<ExtendedUser>("/me", { token: accessToken });
+          if (active && auth.currentUser === firebaseUser) {
+            setToken(accessToken);
+            setUser(profile);
+          }
+        } catch {
+          if (active && auth.currentUser === firebaseUser) {
+            setToken(null);
+            setUser(null);
+          }
+        } finally {
+          if (active) setLoading(false);
+        }
+      });
+
+      return () => {
+        active = false;
+        unsubscribe();
+      };
+    }
+
+    let active = true;
     const savedToken = localStorage.getItem("auth_token");
     const savedUser = localStorage.getItem("auth_user");
 
     if (savedToken && savedUser) {
-      try {
-        const parsed = JSON.parse(savedUser);
-        setToken(savedToken);
-        setUser(parsed);
-        identifyUser(parsed.uid, {
-          email: parsed.email,
-          role: parsed.role,
-          plan: parsed.plan,
+      apiFetch<ExtendedUser>("/me", { token: savedToken })
+        .then((profile) => {
+          if (active && localStorage.getItem("auth_token") === savedToken) {
+            setToken(savedToken);
+            setUser(profile);
+            localStorage.setItem("auth_user", JSON.stringify(profile));
+            identifyUser(profile.uid, {
+              email: profile.email,
+              role: profile.role,
+              plan: profile.plan,
+            });
+          }
+        })
+        .catch((error) => {
+          if (active && error instanceof ApiError && error.status === 401) {
+            localStorage.removeItem("auth_token");
+            localStorage.removeItem("auth_user");
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
         });
-
-        // Validar token contra /me de manera no bloqueante y refrescar datos
-        apiFetch<ExtendedUser>("/me", { token: savedToken })
-          .then((refreshedUser) => {
-            if (refreshedUser && refreshedUser.uid) {
-              setUser((prev) => ({ ...prev, ...refreshedUser }));
-              localStorage.setItem("auth_user", JSON.stringify({ ...parsed, ...refreshedUser }));
-            }
-          })
-          .catch((err: any) => {
-            if (err?.status === 401) {
-              setToken(null);
-              setUser(null);
-              resetUser();
-              localStorage.removeItem("auth_token");
-              localStorage.removeItem("auth_user");
-            }
-          });
-      } catch {
-        setUser(null);
-        setToken(null);
-        resetUser();
-        localStorage.removeItem("auth_token");
-        localStorage.removeItem("auth_user");
-      }
+    } else {
+      setLoading(false);
     }
-    setLoading(false);
+    return () => {
+      active = false;
+    };
   }, []);
 
   const login = async (email: string, password?: string) => {
     setLoading(true);
     try {
-      const data = await apiFetch<{ accessToken: string; user: ExtendedUser }>("/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ email, password: password || "" }),
-      });
+      let data: { accessToken: string; user: ExtendedUser };
+      if (firebaseEnabled) {
+        const credentials = await signInWithEmailAndPassword(auth, email.trim(), password || "");
+        try {
+          const accessToken = await credentials.user.getIdToken();
+          data = { accessToken, user: await apiFetch<ExtendedUser>("/me", { token: accessToken }) };
+        } catch (error) {
+          await signOut(auth);
+          throw error;
+        }
+      } else {
+        data = await apiFetch<{ accessToken: string; user: ExtendedUser }>("/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ email: email.trim(), password: password || "" }),
+        });
+        localStorage.setItem("auth_token", data.accessToken);
+        localStorage.setItem("auth_user", JSON.stringify(data.user));
+      }
       setToken(data.accessToken);
       setUser(data.user);
-      localStorage.setItem("auth_token", data.accessToken);
-      localStorage.setItem("auth_user", JSON.stringify(data.user));
 
       identifyUser(data.user.uid, {
         email: data.user.email,
@@ -113,6 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = () => {
+    if (firebaseEnabled) void signOut(auth);
     captureEvent("user_logged_out", { userId: user?.uid });
     resetUser();
     setToken(null);

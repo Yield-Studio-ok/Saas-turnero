@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -131,9 +132,7 @@ export class AppointmentsService {
       });
 
       if (hasOverlap) {
-        throw new BadRequestException(
-          "The selected time slot overlaps with an existing appointment",
-        );
+        throw new ConflictException("The selected time slot overlaps with an existing appointment");
       }
 
       return tx.appointment.create({

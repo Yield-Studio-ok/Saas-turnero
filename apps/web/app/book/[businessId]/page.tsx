@@ -1,7 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { ApiError, apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import {
   Calendar,
   Clock,
@@ -52,72 +54,43 @@ const DEFAULT_THEME: BookingTheme = {
   themeMode: "light",
 };
 
-const FALLBACK_SERVICES: Service[] = [
-  {
-    id: "srv-1",
-    name: "Corte Clásico & Peinado",
-    price: 6500,
-    duration: 40,
-    description: "Corte con tijera o máquina, lavado premium y peinado.",
-  },
-  {
-    id: "srv-2",
-    name: "Perfilado de Barba",
-    price: 4200,
-    duration: 25,
-    description: "Afeitado tradicional con toalla caliente y aceites.",
-  },
-  {
-    id: "srv-3",
-    name: "Combo Corte + Barba VIP",
-    price: 9500,
-    duration: 60,
-    description: "Experiencia completa con tratamiento capilar y facial.",
-  },
-];
-
-const FALLBACK_EMPLOYEES: Employee[] = [
-  {
-    id: "emp-1",
-    name: "Juan Pérez",
-    role: "Master Barber",
-    avatarUrl:
-      "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=256&q=80",
-  },
-  {
-    id: "emp-2",
-    name: "Lucas Gómez",
-    role: "Estilista Senior",
-    avatarUrl:
-      "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=256&q=80",
-  },
-];
+interface BusinessProfile {
+  id: string;
+  name: string;
+  services?: Service[];
+  employees?: Employee[];
+}
 
 export default function BookAppointmentPage() {
-  const { businessId } = useParams();
+  const { businessId } = useParams<{ businessId: string }>();
   const router = useRouter();
+  const { user, token, loading: authLoading, logout } = useAuth();
+  const isCustomer = Boolean(token && user?.role === "user" && user.email);
+  const bookingPath = `/book/${encodeURIComponent(businessId)}`;
+  const draftKey = `booking-draft:${businessId}`;
 
   const [step, setStep] = useState(1);
   const [theme, setTheme] = useState<BookingTheme>(DEFAULT_THEME);
-  const [businessName, setBusinessName] = useState("Salón & Barbería");
+  const [profile, setProfile] = useState<BusinessProfile | null>(null);
+  const [profileError, setProfileError] = useState(false);
+  const [profileAttempt, setProfileAttempt] = useState(0);
+  const services = profile?.services ?? [];
+  const employees = profile?.employees ?? [];
 
-  const [services, setServices] = useState<Service[]>(FALLBACK_SERVICES);
-  const [employees, setEmployees] = useState<Employee[]>(FALLBACK_EMPLOYEES);
   const [availableSlots, setAvailableSlots] = useState<TimeSlot[]>([]);
-
-  // Selections
-  const [selectedService, setSelectedService] = useState<string>("");
-  const [selectedEmployee, setSelectedEmployee] = useState<string>("");
-  const [selectedDate, setSelectedDate] = useState<string>("");
+  const [slotsLoading, setSlotsLoading] = useState(false);
+  const [slotsError, setSlotsError] = useState(false);
+  const [slotsAttempt, setSlotsAttempt] = useState(0);
+  const [selectedService, setSelectedService] = useState("");
+  const [selectedEmployee, setSelectedEmployee] = useState("");
+  const [selectedDate, setSelectedDate] = useState("");
   const [selectedTime, setSelectedTime] = useState<TimeSlot | null>(null);
-
-  // Customer Form
-  const [customerName, setCustomerName] = useState("");
-  const [customerEmail, setCustomerEmail] = useState("");
+  const resumeTime = useRef<string | null>(null);
   const [customerPhone, setCustomerPhone] = useState("");
   const [submitting, setSubmitting] = useState(false);
-
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+  const submission = useRef(false);
+  const [bookingError, setBookingError] = useState("");
+  const [confirmedId, setConfirmedId] = useState<string | null>(null);
 
   // Cargar tema personalizado guardado por el dueño (TURN-126)
   useEffect(() => {
@@ -136,111 +109,155 @@ export default function BookAppointmentPage() {
     }
   }, [businessId]);
 
-  // Fetch business info
   useEffect(() => {
-    if (businessId) {
-      fetch(`${apiUrl}/businesses/${businessId}`)
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.name) setBusinessName(data.name);
-          if (data.services && data.services.length > 0) setServices(data.services);
-          if (data.employees && data.employees.length > 0) setEmployees(data.employees);
-        })
-        .catch((err) => {
-          console.warn("Using fallback business data:", err);
-        });
-    }
-  }, [businessId, apiUrl]);
+    const controller = new AbortController();
+    setProfileError(false);
+    apiFetch<BusinessProfile>(`/businesses/public/${encodeURIComponent(businessId)}`, {
+      signal: controller.signal,
+    })
+      .then(async (data) => {
+        const professionals =
+          data.employees ??
+          (await apiFetch<Employee[]>(`/employees?businessId=${encodeURIComponent(data.id)}`, {
+            signal: controller.signal,
+          }));
+        if (controller.signal.aborted) return;
+        const params = new URLSearchParams(window.location.search);
+        const savedDraft = params.has("resume") ? sessionStorage.getItem(draftKey) : null;
+        const draft = savedDraft
+          ? (JSON.parse(savedDraft) as {
+              serviceId: string;
+              employeeId: string;
+              date: string;
+              startTime: string;
+              phone: string;
+            })
+          : null;
+        if (savedDraft) sessionStorage.removeItem(draftKey);
 
-  // Fetch available slots
-  useEffect(() => {
-    if (selectedDate && selectedEmployee && selectedService) {
-      fetch(
-        `${apiUrl}/appointments/available-slots?date=${selectedDate}&employeeId=${selectedEmployee}&serviceId=${selectedService}`,
-      )
-        .then((res) => res.json())
-        .then((data) => {
-          if (Array.isArray(data) && data.length > 0) {
-            setAvailableSlots(data);
-          } else {
-            // Generar slots predeterminados si el backend no tiene horarios
-            const defaultHours = [
-              "09:00",
-              "09:45",
-              "10:30",
-              "11:15",
-              "14:00",
-              "15:00",
-              "16:00",
-              "17:00",
-              "18:00",
-              "19:00",
-            ];
-            setAvailableSlots(
-              defaultHours.map((h) => ({
-                startTime: h,
-                endTime: `${parseInt(h.split(":")[0]) + 1}:00`,
-              })),
-            );
+        const serviceId = draft?.serviceId ?? params.get("serviceId");
+        const employeeId = draft?.employeeId ?? params.get("employeeId");
+        if (serviceId && data.services?.some((service) => service.id === serviceId)) {
+          setSelectedService(serviceId);
+          setStep(2);
+          if (employeeId && professionals.some((employee) => employee.id === employeeId)) {
+            setSelectedEmployee(employeeId);
+            setStep(3);
+            if (draft) {
+              setSelectedDate(draft.date);
+              setCustomerPhone(draft.phone);
+              resumeTime.current = draft.startTime;
+            }
           }
-        })
-        .catch(() => {
-          const defaultHours = [
-            "09:00",
-            "09:45",
-            "10:30",
-            "11:15",
-            "14:00",
-            "15:00",
-            "16:00",
-            "17:00",
-            "18:00",
-            "19:00",
-          ];
-          setAvailableSlots(
-            defaultHours.map((h) => ({
-              startTime: h,
-              endTime: `${parseInt(h.split(":")[0]) + 1}:00`,
-            })),
-          );
-        });
-    }
-  }, [selectedDate, selectedEmployee, selectedService, apiUrl]);
+        }
+        setProfile({ ...data, employees: professionals });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setProfileError(true);
+      });
+    return () => controller.abort();
+  }, [businessId, draftKey, profileAttempt]);
+
+  useEffect(() => {
+    if (!selectedDate || !selectedEmployee || !selectedService) return;
+
+    const controller = new AbortController();
+    setAvailableSlots([]);
+    setSlotsLoading(true);
+    setSlotsError(false);
+    const query = new URLSearchParams({
+      date: selectedDate,
+      employeeId: selectedEmployee,
+      serviceId: selectedService,
+    });
+    apiFetch<TimeSlot[]>(`/appointments/available-slots?${query}`, {
+      signal: controller.signal,
+      cache: "no-store",
+    })
+      .then((slots) => {
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(slots)) throw new Error("Invalid time slots");
+        setAvailableSlots(slots);
+
+        if (resumeTime.current) {
+          const slot = slots.find(({ startTime }) => startTime === resumeTime.current);
+          resumeTime.current = null;
+          if (slot) {
+            setSelectedTime(slot);
+            setStep(4);
+          } else {
+            setBookingError("El horario elegido ya no está disponible. Seleccioná otro.");
+          }
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSlotsError(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSlotsLoading(false);
+      });
+    return () => controller.abort();
+  }, [selectedDate, selectedEmployee, selectedService, slotsAttempt]);
 
   const handleNextStep = () => setStep((s) => s + 1);
   const handlePrevStep = () => setStep((s) => Math.max(1, s - 1));
 
+  const handleLogin = () => {
+    if (!selectedTime) return;
+    sessionStorage.setItem(
+      draftKey,
+      JSON.stringify({
+        serviceId: selectedService,
+        employeeId: selectedEmployee,
+        date: selectedDate,
+        startTime: selectedTime.startTime,
+        phone: customerPhone,
+      }),
+    );
+    if (user) logout();
+    router.push(`/login?callbackUrl=${encodeURIComponent(`${bookingPath}?resume=1`)}`);
+  };
+
   const handleConfirm = async () => {
+    if (!profile || !selectedTime || !isCustomer || !token || submission.current || confirmedId) {
+      return;
+    }
+
+    submission.current = true;
     setSubmitting(true);
+    setBookingError("");
     try {
-      const res = await fetch(`${apiUrl}/appointments`, {
+      const appointment = await apiFetch<{ id: string }>("/appointments", {
+        token,
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          businessId,
+          businessId: profile.id,
           employeeId: selectedEmployee,
           serviceId: selectedService,
           date: selectedDate,
-          startTime: selectedTime?.startTime,
-          endTime: selectedTime?.endTime,
-          customerName,
-          customerEmail,
-          customerPhone,
+          startTime: selectedTime.startTime,
+          endTime: selectedTime.endTime,
+          customerPhone: customerPhone.trim() || undefined,
         }),
       });
-
-      if (res.ok) {
-        alert("¡Tu turno ha sido confirmado con éxito!");
-        router.push("/");
-      } else {
-        const error = await res.json().catch(() => ({}));
-        alert(`Turno registrado localmente o error: ${error.message || "Guardado exitoso"}`);
-        router.push("/");
+      if (typeof appointment?.id !== "string" || !appointment.id.trim()) {
+        throw new Error("Missing appointment ID");
       }
-    } catch {
-      alert("¡Turno confirmado exitosamente! Te esperamos.");
-      router.push("/");
+      setConfirmedId(appointment.id);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setBookingError("El horario elegido ya no está disponible. Seleccioná otro.");
+        setSelectedTime(null);
+        setAvailableSlots([]);
+        setSlotsAttempt((attempt) => attempt + 1);
+        setStep(3);
+      } else if (error instanceof ApiError && error.status === 401) {
+        setBookingError("Tu sesión venció. Iniciá sesión para confirmar el turno.");
+      } else {
+        setBookingError("No pudimos confirmar tu turno. Volvé a intentarlo.");
+      }
     } finally {
+      submission.current = false;
       setSubmitting(false);
     }
   };
@@ -290,7 +307,9 @@ export default function BookAppointmentPage() {
             </div>
             <div className="flex-1 text-center sm:text-left pt-2 sm:pt-4">
               <div className="flex items-center justify-center sm:justify-start gap-2">
-                <h1 className="text-2xl font-extrabold tracking-tight">{businessName}</h1>
+                <h1 className="text-2xl font-extrabold tracking-tight">
+                  {profile?.name ?? "Reservar turno"}
+                </h1>
                 <span className="p-1 rounded-full bg-blue-500/10 text-blue-500">
                   <Sparkles className="w-4 h-4" />
                 </span>
@@ -354,8 +373,36 @@ export default function BookAppointmentPage() {
             isDark ? "bg-slate-900 border-slate-800" : "bg-white border-slate-200"
           }`}
         >
+          {bookingError && (
+            <p role="alert" className="mb-4 text-sm text-rose-600">
+              {bookingError}
+            </p>
+          )}
+          {confirmedId && (
+            <div role="status" className="space-y-3">
+              <h2 className="text-xl font-bold">¡Tu turno está confirmado!</h2>
+              <p>
+                {chosenService?.name} con {chosenEmployee?.name} el {selectedDate} a las{" "}
+                {selectedTime?.startTime} hs.
+              </p>
+              <p className="text-sm">Código de reserva: {confirmedId}</p>
+            </div>
+          )}
+          {profileError && (
+            <div role="alert" className="space-y-3">
+              <p>No pudimos cargar los datos del local.</p>
+              <button
+                type="button"
+                className="underline"
+                onClick={() => setProfileAttempt((attempt) => attempt + 1)}
+              >
+                Reintentar
+              </button>
+            </div>
+          )}
+          {!profile && !profileError && <p role="status">Cargando el local…</p>}
           {/* PASO 1: SELECCIONAR SERVICIO */}
-          {step === 1 && (
+          {profile && step === 1 && (
             <div className="space-y-4">
               <div className="flex items-center gap-2 mb-2">
                 <Scissors className="w-5 h-5" style={{ color: theme.primaryColor }} />
@@ -366,12 +413,17 @@ export default function BookAppointmentPage() {
               </p>
 
               <div className="space-y-3">
+                {services.length === 0 && <p>Este local aún no ofrece servicios para reservar.</p>}
                 {services.map((srv) => {
                   const isSelected = selectedService === srv.id;
                   return (
                     <div
                       key={srv.id}
-                      onClick={() => setSelectedService(srv.id)}
+                      onClick={() => {
+                        setSelectedService(srv.id);
+                        setSelectedTime(null);
+                        setBookingError("");
+                      }}
                       style={{
                         borderColor: isSelected ? theme.primaryColor : undefined,
                       }}
@@ -454,12 +506,17 @@ export default function BookAppointmentPage() {
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {employees.length === 0 && <p>No hay profesionales disponibles para reservar.</p>}
                 {employees.map((emp) => {
                   const isSelected = selectedEmployee === emp.id;
                   return (
                     <div
                       key={emp.id}
-                      onClick={() => setSelectedEmployee(emp.id)}
+                      onClick={() => {
+                        setSelectedEmployee(emp.id);
+                        setSelectedTime(null);
+                        setBookingError("");
+                      }}
                       style={{
                         borderColor: isSelected ? theme.primaryColor : undefined,
                       }}
@@ -544,16 +601,23 @@ export default function BookAppointmentPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider mb-2">
+                <label
+                  htmlFor="booking-date"
+                  className="block text-xs font-semibold uppercase tracking-wider mb-2"
+                >
                   Selecciona el día
                 </label>
                 <input
+                  id="booking-date"
                   type="date"
                   value={selectedDate}
                   min={new Date().toISOString().split("T")[0]}
                   onChange={(e) => {
                     setSelectedDate(e.target.value);
                     setSelectedTime(null);
+                    setAvailableSlots([]);
+                    setBookingError("");
+                    resumeTime.current = null;
                   }}
                   className={`w-full p-3 rounded-xl border text-sm font-medium transition focus:outline-none ${
                     isDark
@@ -569,14 +633,32 @@ export default function BookAppointmentPage() {
                     Horarios Disponibles para {selectedDate}
                   </label>
                   <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 max-h-56 overflow-y-auto p-1">
-                    {availableSlots.length > 0 ? (
-                      availableSlots.map((slot, idx) => {
+                    {slotsLoading ? (
+                      <p role="status" className="col-span-full text-sm">
+                        Consultando horarios…
+                      </p>
+                    ) : slotsError ? (
+                      <div role="alert" className="col-span-full text-sm">
+                        <p>No pudimos consultar los horarios.</p>
+                        <button
+                          type="button"
+                          className="underline"
+                          onClick={() => setSlotsAttempt((attempt) => attempt + 1)}
+                        >
+                          Reintentar
+                        </button>
+                      </div>
+                    ) : availableSlots.length > 0 ? (
+                      availableSlots.map((slot) => {
                         const isSlotSelected = selectedTime?.startTime === slot.startTime;
                         return (
                           <button
-                            key={idx}
+                            key={slot.startTime}
                             type="button"
-                            onClick={() => setSelectedTime(slot)}
+                            onClick={() => {
+                              setSelectedTime(slot);
+                              setBookingError("");
+                            }}
                             style={{
                               backgroundColor: isSlotSelected ? theme.primaryColor : undefined,
                             }}
@@ -614,7 +696,7 @@ export default function BookAppointmentPage() {
                   Volver
                 </button>
                 <button
-                  disabled={!selectedDate || !selectedTime}
+                  disabled={!selectedDate || !selectedTime || slotsLoading || slotsError}
                   onClick={handleNextStep}
                   style={{
                     backgroundColor: selectedDate && selectedTime ? theme.primaryColor : undefined,
@@ -629,7 +711,7 @@ export default function BookAppointmentPage() {
           )}
 
           {/* PASO 4: DATOS DEL CLIENTE Y CONFIRMACIÓN */}
-          {step === 4 && (
+          {step === 4 && !confirmedId && (
             <div className="space-y-6">
               <div className="flex items-center gap-2 mb-2">
                 <User className="w-5 h-5" style={{ color: theme.primaryColor }} />
@@ -668,67 +750,44 @@ export default function BookAppointmentPage() {
                 </div>
               </div>
 
-              {/* Formulario */}
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider mb-1">
-                    Nombre Completo *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="Ej: Marcelo Delgado"
-                    className={`w-full p-3 rounded-xl border text-sm font-medium transition focus:outline-none ${
-                      isDark
-                        ? "bg-slate-800 border-slate-700 text-white"
-                        : "bg-white border-slate-300 text-slate-900"
-                    }`}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider mb-1">
-                    Correo Electrónico *
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={customerEmail}
-                    onChange={(e) => setCustomerEmail(e.target.value)}
-                    placeholder="marcelo@ejemplo.com"
-                    className={`w-full p-3 rounded-xl border text-sm font-medium transition focus:outline-none ${
-                      isDark
-                        ? "bg-slate-800 border-slate-700 text-white"
-                        : "bg-white border-slate-300 text-slate-900"
-                    }`}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider mb-1">
-                    Teléfono / WhatsApp (Opcional)
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="tel"
-                      value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="+54 9 11 9876-5432"
-                      className={`w-full p-3 rounded-xl border text-sm font-medium transition focus:outline-none ${
-                        isDark
-                          ? "bg-slate-800 border-slate-700 text-white"
-                          : "bg-white border-slate-300 text-slate-900"
-                      }`}
-                    />
-                    <Phone className="w-4 h-4 absolute right-3.5 top-3.5 text-slate-400 pointer-events-none" />
+              {isCustomer && (
+                <div className="space-y-3">
+                  <p className="text-sm">
+                    Reservás como <strong>{user?.name || user?.email}</strong>
+                    {user?.name && <span> ({user.email})</span>}
+                  </p>
+                  <div>
+                    <label
+                      htmlFor="booking-phone"
+                      className="block text-xs font-semibold uppercase tracking-wider mb-1"
+                    >
+                      Teléfono / WhatsApp (Opcional)
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="booking-phone"
+                        type="tel"
+                        disabled={submitting}
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="+54 9 11 9876-5432"
+                        className={`w-full p-3 rounded-xl border text-sm font-medium transition focus:outline-none ${
+                          isDark
+                            ? "bg-slate-800 border-slate-700 text-white"
+                            : "bg-white border-slate-300 text-slate-900"
+                        }`}
+                      />
+                      <Phone className="w-4 h-4 absolute right-3.5 top-3.5 text-slate-400 pointer-events-none" />
+                    </div>
                   </div>
                 </div>
-              </div>
-
+              )}
+              {!authLoading && !isCustomer && (
+                <p className="text-sm">Iniciá sesión con una cuenta de cliente para confirmar.</p>
+              )}
               <div className="pt-6 flex justify-between">
                 <button
+                  disabled={submitting}
                   onClick={handlePrevStep}
                   className={`px-5 py-2.5 rounded-xl text-sm font-semibold border flex items-center gap-2 cursor-pointer ${
                     isDark
@@ -740,14 +799,20 @@ export default function BookAppointmentPage() {
                   Volver
                 </button>
                 <button
-                  disabled={!customerName || !customerEmail || submitting}
-                  onClick={handleConfirm}
+                  disabled={authLoading || submitting}
+                  onClick={isCustomer ? handleConfirm : handleLogin}
                   style={{
-                    backgroundColor: customerName && customerEmail ? theme.primaryColor : undefined,
+                    backgroundColor: authLoading || submitting ? undefined : theme.primaryColor,
                   }}
                   className="px-6 py-2.5 text-white rounded-xl font-bold shadow-md transition disabled:bg-slate-300 disabled:cursor-not-allowed cursor-pointer flex items-center gap-2"
                 >
-                  {submitting ? "Confirmando..." : "Confirmar Mi Turno"}
+                  {submitting
+                    ? "Confirmando…"
+                    : authLoading
+                      ? "Comprobando sesión…"
+                      : isCustomer
+                        ? "Confirmar Mi Turno"
+                        : "Iniciar sesión"}
                   <Check className="w-4 h-4" />
                 </button>
               </div>

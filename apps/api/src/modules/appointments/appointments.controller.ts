@@ -1,5 +1,24 @@
-import { Controller, Post, Patch, Delete, Get, Param, Body, Query, Req } from "@nestjs/common";
-import { ApiTags, ApiBearerAuth, ApiOperation, ApiParam, ApiQuery } from "@nestjs/swagger";
+import {
+  Controller,
+  Post,
+  Patch,
+  Delete,
+  Get,
+  Param,
+  Body,
+  Query,
+  Req,
+  ForbiddenException,
+  UnauthorizedException,
+} from "@nestjs/common";
+import {
+  ApiTags,
+  ApiBearerAuth,
+  ApiOperation,
+  ApiParam,
+  ApiQuery,
+  PickType,
+} from "@nestjs/swagger";
 import { IsNotEmpty, IsNumber, IsOptional, IsString } from "class-validator";
 import type { Request } from "express";
 import { AppointmentsService } from "./appointments.service";
@@ -20,6 +39,17 @@ export class CompleteAppointmentDto {
   @IsNumber()
   tip?: number;
 }
+
+class CreateCustomerAppointmentDto extends PickType(CreateAppointmentDto, [
+  "businessId",
+  "employeeId",
+  "serviceId",
+  "date",
+  "startTime",
+  "endTime",
+  "customerPhone",
+  "notes",
+] as const) {}
 
 @ApiTags("Appointments")
 @Controller("appointments")
@@ -92,11 +122,22 @@ export class AppointmentsController {
     return this.appointmentsService.getAppointmentsByEmployeeAndDate(req.user, employeeId, date);
   }
 
-  @Public()
   @Post()
-  @ApiOperation({ summary: "Create an appointment" })
-  async create(@Body() createAppointmentDto: CreateAppointmentDto) {
-    return this.appointmentsService.createAppointment(createAppointmentDto);
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Create an appointment for the authenticated customer" })
+  async create(@Req() req: Request, @Body() dto: CreateCustomerAppointmentDto) {
+    const customer = req.user;
+    if (!customer?.uid) throw new UnauthorizedException();
+    const email = customer.email?.trim();
+    if (customer.role !== "user" || !email) {
+      throw new ForbiddenException("A customer account with an email is required");
+    }
+
+    return this.appointmentsService.createAppointment({
+      ...dto,
+      customerName: customer.name?.trim() || email,
+      customerEmail: email,
+    });
   }
 
   @Post("staff")
