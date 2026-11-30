@@ -12,12 +12,8 @@ import {
   FileText,
   CheckCircle2,
 } from "lucide-react";
-import { apiFetch } from "@/lib/api";
-import {
-  createAppointment,
-  calculateEndTime,
-  formatDateToYYYYMMDD,
-} from "@/lib/appointments-service";
+import { ApiError, apiFetch } from "@/lib/api";
+import { createAppointment, formatDateToYYYYMMDD } from "@/lib/appointments-service";
 import { CustomSelect } from "@/components/ui/custom-select";
 
 interface ServiceOption {
@@ -25,6 +21,11 @@ interface ServiceOption {
   name: string;
   price: number;
   duration: number; // in minutes
+}
+
+interface TimeSlot {
+  startTime: string;
+  endTime: string;
 }
 
 interface NuevoTurnoModalProps {
@@ -54,16 +55,24 @@ export function NuevoTurnoModal({
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [selectedServiceId, setSelectedServiceId] = useState("");
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState(initialEmployeeId || "");
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState(
+    initialEmployeeId || employees[0]?.id || "",
+  );
   const [date, setDate] = useState(() => formatDateToYYYYMMDD(initialDate));
 
-  const defaultStart = initialHour
-    ? `${Math.floor(initialHour).toString().padStart(2, "0")}:${Math.round((initialHour % 1) * 60)
-        .toString()
-        .padStart(2, "0")}`
-    : "10:00";
-
-  const [startTime, setStartTime] = useState(defaultStart);
+  const preferredStart =
+    initialHour === undefined
+      ? "10:00"
+      : `${Math.floor(initialHour).toString().padStart(2, "0")}:${Math.round((initialHour % 1) * 60)
+          .toString()
+          .padStart(2, "0")}`;
+  const [startTime, setStartTime] = useState(preferredStart);
+  const [availability, setAvailability] = useState<{
+    query: string;
+    slots: TimeSlot[];
+    error?: string;
+  }>();
+  const [availabilityVersion, setAvailabilityVersion] = useState(0);
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -89,7 +98,44 @@ export function NuevoTurnoModal({
 
   const currentService = services.find((service) => service.id === selectedServiceId);
   const selectedEmployee = employees.find((employee) => employee.id === selectedEmployeeId);
-  const calculatedEnd = currentService ? calculateEndTime(startTime, currentService.duration) : "";
+  const slotsQuery =
+    selectedEmployee && currentService && date
+      ? new URLSearchParams({
+          employeeId: selectedEmployee.id,
+          serviceId: currentService.id,
+          date,
+        }).toString()
+      : "";
+  const currentAvailability = availability?.query === slotsQuery ? availability : undefined;
+  const slots = currentAvailability?.slots ?? [];
+  const selectedSlot = slots.find((slot) => slot.startTime === startTime) ?? slots[0];
+
+  useEffect(() => {
+    if (!slotsQuery) return;
+
+    const controller = new AbortController();
+    apiFetch<TimeSlot[]>(`/appointments/available-slots?${slotsQuery}`, {
+      signal: controller.signal,
+    })
+      .then((slots) => {
+        if (!controller.signal.aborted) setAvailability({ query: slotsQuery, slots });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setAvailability({
+            query: slotsQuery,
+            slots: [],
+            error: "No pudimos cargar los horarios.",
+          });
+        }
+      });
+    return () => controller.abort();
+  }, [slotsQuery, availabilityVersion]);
+
+  const reloadAvailability = () => {
+    setAvailability(undefined);
+    setAvailabilityVersion((version) => version + 1);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,8 +144,8 @@ export function NuevoTurnoModal({
       return;
     }
 
-    if (!currentService || !selectedEmployee) {
-      setErrorMsg("Seleccioná un servicio y un profesional de tu negocio.");
+    if (!currentService || !selectedEmployee || !selectedSlot) {
+      setErrorMsg("Seleccioná un horario disponible.");
       return;
     }
 
@@ -114,8 +160,8 @@ export function NuevoTurnoModal({
           serviceName: currentService.name,
           employeeId: selectedEmployee.id,
           date,
-          startTime,
-          endTime: calculatedEnd,
+          startTime: selectedSlot.startTime,
+          endTime: selectedSlot.endTime,
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim() || undefined,
           customerEmail: customerEmail.trim() || undefined,
@@ -130,7 +176,12 @@ export function NuevoTurnoModal({
 
       onCreated();
     } catch (error) {
-      setErrorMsg(error instanceof Error ? error.message : "Error al crear el turno");
+      if (error instanceof ApiError && error.status === 409) {
+        setErrorMsg("Ese horario ya no está disponible. Elegí otro horario.");
+        reloadAvailability();
+      } else {
+        setErrorMsg(error instanceof Error ? error.message : "Error al crear el turno");
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -265,11 +316,13 @@ export function NuevoTurnoModal({
               <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
                 <Clock className="w-3 h-3 text-slate-400" /> Inicio
               </label>
-              <input
-                type="time"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none font-bold"
+              <CustomSelect
+                aria-label="Inicio"
+                placeholder={slotsQuery && !currentAvailability ? "Cargando…" : "Sin horarios"}
+                disabled={slots.length === 0}
+                value={selectedSlot?.startTime ?? ""}
+                onChange={setStartTime}
+                options={slots.map((slot) => ({ value: slot.startTime, label: slot.startTime }))}
               />
             </div>
             <div>
@@ -277,10 +330,23 @@ export function NuevoTurnoModal({
                 <Clock className="w-3 h-3 text-slate-400" /> Fin
               </label>
               <div className="w-full px-2.5 py-2 text-xs bg-slate-100 border border-slate-200 rounded-xl text-slate-600 font-bold flex items-center justify-center">
-                {calculatedEnd || "—"}
+                {selectedSlot?.endTime ?? "—"}
               </div>
             </div>
           </div>
+
+          {currentAvailability?.error ? (
+            <p className="text-xs text-rose-700" role="status">
+              {currentAvailability.error}{" "}
+              <button type="button" onClick={reloadAvailability} className="underline">
+                Reintentar
+              </button>
+            </p>
+          ) : currentAvailability && slots.length === 0 ? (
+            <p className="text-xs text-slate-600" role="status">
+              No hay horarios disponibles para este profesional, servicio y fecha.
+            </p>
+          ) : null}
 
           {/* Price & Summary Box */}
           {currentService && (
@@ -290,7 +356,7 @@ export function NuevoTurnoModal({
                   {currentService.name}
                 </span>
                 <span className="text-[11px] text-blue-700">
-                  Duración: {currentService.duration} min | Horario: {startTime} a {calculatedEnd}
+                  Duración: {currentService.duration} min
                 </span>
               </div>
               <div className="text-right">
@@ -328,7 +394,7 @@ export function NuevoTurnoModal({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || !selectedSlot}
               className="px-5 py-2.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />

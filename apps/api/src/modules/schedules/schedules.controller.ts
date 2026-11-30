@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Put,
   Body,
   Patch,
   Param,
@@ -14,9 +15,9 @@ import { SchedulesService } from "./schedules.service";
 import { CreateScheduleDto } from "./dto/create-schedule.dto";
 import { UpdateScheduleDto } from "./dto/update-schedule.dto";
 import { CreateBlockDto } from "./dto/create-block.dto";
+import { ReplaceScheduleDto } from "./dto/replace-schedule.dto";
 import { ApiBearerAuth, ApiTags, ApiOperation, ApiQuery, ApiBody } from "@nestjs/swagger";
 import { Request } from "express";
-import { AuthUser } from "../auth/auth.types";
 
 @ApiTags("Schedules")
 @ApiBearerAuth()
@@ -27,8 +28,7 @@ export class SchedulesController {
   @Post()
   @ApiOperation({ summary: "Create a schedule" })
   create(@Req() req: Request, @Body() createScheduleDto: CreateScheduleDto) {
-    const user = req.user as AuthUser;
-    return this.schedulesService.create(user.uid, createScheduleDto);
+    return this.schedulesService.create(req.user!, createScheduleDto);
   }
 
   @Post("bulk")
@@ -38,22 +38,35 @@ export class SchedulesController {
     @Req() req: Request,
     @Body(new ParseArrayPipe({ items: CreateScheduleDto })) createScheduleDtos: CreateScheduleDto[],
   ) {
-    const user = req.user as AuthUser;
-    return this.schedulesService.bulkCreate(user.uid, createScheduleDtos);
+    return this.schedulesService.bulkCreate(req.user!, createScheduleDtos);
   }
 
   @Get()
   @ApiOperation({ summary: "Get all schedules of a business" })
   @ApiQuery({ name: "businessId", required: true, type: String })
-  findAll(@Req() req: Request, @Query("businessId") businessId: string) {
-    const user = req.user as AuthUser;
-    return this.schedulesService.findAllByBusiness(user.uid, businessId);
+  @ApiQuery({ name: "employeeId", required: false, type: String })
+  findAll(
+    @Req() req: Request,
+    @Query("businessId") businessId: string,
+    @Query("employeeId") employeeId?: string,
+  ) {
+    return this.schedulesService.findAllByBusiness(req.user!, businessId, employeeId);
+  }
+
+  @Put("employees/:employeeId")
+  @ApiOperation({ summary: "Replace the professional's weekly schedule" })
+  replace(
+    @Req() req: Request,
+    @Param("employeeId") employeeId: string,
+    @Body() dto: ReplaceScheduleDto,
+  ) {
+    return this.schedulesService.replace(req.user!, employeeId, dto);
   }
 
   @Post("blocks")
   @ApiOperation({ summary: "Create an employee schedule block" })
-  createBlock(@Body() createBlockDto: CreateBlockDto) {
-    return this.schedulesService.createBlock(createBlockDto);
+  createBlock(@Req() req: Request, @Body() createBlockDto: CreateBlockDto) {
+    return this.schedulesService.createBlock(req.user!, createBlockDto);
   }
 
   @Get("blocks")
@@ -62,24 +75,24 @@ export class SchedulesController {
   @ApiQuery({ name: "businessId", required: false, type: String })
   @ApiQuery({ name: "date", required: false, type: String })
   getBlocks(
+    @Req() req: Request,
     @Query("employeeId") employeeId?: string,
     @Query("businessId") businessId?: string,
     @Query("date") date?: string,
   ) {
-    return this.schedulesService.getBlocks(employeeId, businessId, date);
+    return this.schedulesService.getBlocks(req.user!, employeeId, businessId, date);
   }
 
   @Delete("blocks/:id")
   @ApiOperation({ summary: "Delete an employee schedule block" })
-  deleteBlock(@Param("id") id: string) {
-    return this.schedulesService.deleteBlock(id);
+  deleteBlock(@Req() req: Request, @Param("id") id: string) {
+    return this.schedulesService.deleteBlock(req.user!, id);
   }
 
   @Get(":id")
   @ApiOperation({ summary: "Get a schedule by ID" })
   findOne(@Req() req: Request, @Param("id") id: string) {
-    const user = req.user as AuthUser;
-    return this.schedulesService.findOne(user.uid, id);
+    return this.schedulesService.findOne(req.user!, id);
   }
 
   @Patch(":id")
@@ -89,14 +102,12 @@ export class SchedulesController {
     @Param("id") id: string,
     @Body() updateScheduleDto: UpdateScheduleDto,
   ) {
-    const user = req.user as AuthUser;
-    return this.schedulesService.update(user.uid, id, updateScheduleDto);
+    return this.schedulesService.update(req.user!, id, updateScheduleDto);
   }
 
   @Delete(":id")
   @ApiOperation({ summary: "Delete a schedule" })
   remove(@Req() req: Request, @Param("id") id: string) {
-    const user = req.user as AuthUser;
-    return this.schedulesService.remove(user.uid, id);
+    return this.schedulesService.remove(req.user!, id);
   }
 }

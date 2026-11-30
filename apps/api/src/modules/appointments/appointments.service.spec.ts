@@ -1,4 +1,9 @@
-import { ForbiddenException, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from "@nestjs/common";
 import type { Request } from "express";
 import type { AuthUser } from "../auth/auth.types";
 import { AppointmentsService } from "./appointments.service";
@@ -44,6 +49,7 @@ describe("Appointments", () => {
           ...data,
         })),
       },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "emp-1" }]),
       $transaction: jest.fn().mockImplementation(async (callback) => {
         return callback(mockPrisma);
       }),
@@ -80,6 +86,7 @@ describe("Appointments", () => {
       schedule: {
         findMany: jest.fn().mockResolvedValue([{ startTime: "09:00", endTime: "20:00" }]),
       },
+      employeeBlock: { findMany: jest.fn().mockResolvedValue([]) },
       business: {
         findUnique: jest.fn().mockResolvedValue({ id: "biz-1" }),
         findFirst: jest.fn().mockResolvedValue({
@@ -199,7 +206,7 @@ describe("Appointments", () => {
 
       expect(mockPrisma.service.findUnique).toHaveBeenCalledWith({
         where: { id: "srv-1", businessId: "biz-1", deletedAt: null },
-        select: { id: true },
+        select: { duration: true },
       });
       expect(mockPrisma.appointment.create).toHaveBeenCalledWith({
         data: {
@@ -228,7 +235,11 @@ describe("Appointments", () => {
     it.each(["business", "service", "employee"])(
       "rejects a missing or out-of-scope %s before writing any records",
       async (model) => {
-        mockPrisma[model].findUnique.mockResolvedValue(null);
+        if (model === "employee") {
+          mockPrisma.$queryRaw.mockResolvedValue([]);
+        } else {
+          mockPrisma[model].findUnique.mockResolvedValue(null);
+        }
         await expect(
           service.createAppointment({
             businessId: "biz-1",
@@ -248,6 +259,56 @@ describe("Appointments", () => {
         expect(mockPrisma.employee.create).not.toHaveBeenCalled();
       },
     );
+  });
+
+  describe("Shared availability", () => {
+    const dto = {
+      businessId: "biz-1",
+      employeeId: "emp-1",
+      serviceId: "srv-1",
+      date: "2026-10-12",
+      startTime: "09:00",
+      endTime: "10:00",
+      customerName: "Ana",
+      customerEmail: "ana@fixture.test",
+    };
+
+    beforeEach(() => {
+      mockPrisma.service.findUnique.mockResolvedValue({ duration: 60 });
+      mockPrisma.schedule.findMany.mockResolvedValue([{ startTime: "09:00", endTime: "12:00" }]);
+    });
+
+    it("applies the same blocks and service duration to slot lookup and both write routes", async () => {
+      mockPrisma.employeeBlock.findMany.mockResolvedValue([
+        { startTime: "09:30", endTime: "11:00" },
+      ]);
+
+      await expect(
+        service.getAvailableSlots(dto.date, dto.employeeId, dto.serviceId),
+      ).resolves.toEqual([{ startTime: "11:00", endTime: "12:00" }]);
+      await expect(service.createAppointment(dto)).rejects.toThrow(ConflictException);
+      await expect(service.createStaffAppointment(owner, dto)).rejects.toThrow(ConflictException);
+      await expect(service.createAppointment({ ...dto, endTime: "09:30" })).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(mockPrisma.appointment.create).not.toHaveBeenCalled();
+    });
+
+    it("loads Monday's working hours after acquiring the employee row lock before booking", async () => {
+      await expect(service.createStaffAppointment(owner, dto)).resolves.toMatchObject({
+        startTime: dto.startTime,
+      });
+      expect(mockPrisma.schedule.findMany).toHaveBeenCalledWith({
+        where: { businessId: "biz-1", employeeId: "emp-1", dayOfWeek: 1 },
+        select: { startTime: true, endTime: true },
+      });
+      expect(mockPrisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPrisma.schedule.findMany.mock.invocationCallOrder[0],
+      );
+      expect(mockPrisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPrisma.appointment.create.mock.invocationCallOrder[0],
+      );
+    });
   });
 
   describe("Agenda scope", () => {
