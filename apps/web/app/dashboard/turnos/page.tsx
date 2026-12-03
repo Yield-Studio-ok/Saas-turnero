@@ -19,6 +19,8 @@ const mapAppointmentToTurno = (appt: Appointment): Turno => {
 
   return {
     id: appt.id,
+    redeemedRewardName: appt.redeemedRewardName,
+    redeemedPoints: appt.redeemedPoints,
     empleadoId: appt.employeeId,
     empleadoNombre: appt.employeeName || "Empleado",
     horaInicio,
@@ -265,6 +267,7 @@ export default function TurnosPage() {
         onClose={() => setSelectedTurnoId(null)}
         onCancelTurno={handleCancelTurno}
         onCompleteTurno={handleCompleteTurno}
+        onRescheduled={refresh}
       />
 
       {/* Modal de Nuevo Turno Rápido (Walk-in) */}

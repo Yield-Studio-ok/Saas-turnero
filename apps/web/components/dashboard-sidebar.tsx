@@ -37,6 +37,7 @@ const employeeNavItems = [
 
 const ownerItems = [
   { name: "Finanzas", href: "/dashboard/finanzas", icon: TrendingUp },
+  { name: "Recompensas", href: "/dashboard/recompensas", icon: Star },
   { name: "Legal", href: "/dashboard/legal", icon: BookOpen },
 ];
 

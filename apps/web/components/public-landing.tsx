@@ -1,5 +1,7 @@
 "use client";
 
+import { RewardCatalog } from "@/components/rewards/reward-program";
+
 import { useState, useMemo, useEffect } from "react";
 import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
@@ -292,6 +294,8 @@ export function PublicLanding({
                   <span>{local.phone}</span>
                 </div>
               </div>
+
+              {local.id && <RewardCatalog businessId={local.id} />}
 
               {/* Carrusel de Fotos del Local */}
               {local.imageUrls && local.imageUrls.length > 0 && (

@@ -19,7 +19,7 @@ import {
   ApiQuery,
   PickType,
 } from "@nestjs/swagger";
-import { IsNotEmpty, IsNumber, IsOptional, IsString } from "class-validator";
+import { IsInt, IsUUID, Min, IsNotEmpty, IsNumber, IsOptional, IsString } from "class-validator";
 import type { Request } from "express";
 import { AppointmentsService } from "./appointments.service";
 import { CreateAppointmentDto } from "./dto/create-appointment.dto";
@@ -49,6 +49,15 @@ class CreateCustomerAppointmentDto extends PickType(CreateAppointmentDto, [
   "endTime",
   "customerPhone",
   "notes",
+] as const) {
+  @IsOptional() @IsUUID() rewardId?: string;
+  @IsOptional() @IsInt() @Min(1) quotedRewardCost?: number;
+}
+
+class RescheduleDto extends PickType(CreateAppointmentDto, [
+  "date",
+  "startTime",
+  "endTime",
 ] as const) {}
 
 @ApiTags("Appointments")
@@ -133,11 +142,14 @@ export class AppointmentsController {
       throw new ForbiddenException("A customer account with an email is required");
     }
 
-    return this.appointmentsService.createAppointment({
-      ...dto,
-      customerName: customer.name?.trim() || email,
-      customerEmail: email,
-    });
+    return this.appointmentsService.createAppointment(
+      {
+        ...dto,
+        customerName: customer.name?.trim() || email,
+        customerEmail: email,
+      },
+      customer.uid,
+    );
   }
 
   @Post("staff")
@@ -145,6 +157,12 @@ export class AppointmentsController {
   @ApiOperation({ summary: "Create an appointment within the authenticated staff member's scope" })
   async createStaff(@Req() req: Request, @Body() dto: CreateAppointmentDto) {
     return this.appointmentsService.createStaffAppointment(req.user, dto);
+  }
+
+  @Patch(":id/reschedule")
+  @ApiBearerAuth()
+  reschedule(@Req() req: Request, @Param("id") id: string, @Body() dto: RescheduleDto) {
+    return this.appointmentsService.reschedule(req.user, id, dto);
   }
 
   @Patch(":id/complete")

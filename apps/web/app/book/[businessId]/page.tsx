@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { RewardCatalog, type Reward } from "@/components/rewards/reward-program";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -53,6 +55,18 @@ export default function BookAppointmentPage() {
   const bookingPath = `/book/${encodeURIComponent(businessId)}`;
   const draftKey = `booking-draft:${businessId}`;
 
+  const [selectedOffer, setSelectedOffer] = useState<{
+    accountId: string;
+    businessId: string;
+    reward: Reward;
+  } | null>(null);
+  const chosenReward =
+    selectedOffer &&
+    selectedOffer.businessId === businessId &&
+    selectedOffer.accountId === user?.uid
+      ? selectedOffer.reward
+      : null;
+  const [rewardAttempt, setRewardAttempt] = useState(0);
   const [step, setStep] = useState(1);
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
   const theme = bookingThemeForDisplay(profile?.bookingTheme);
@@ -204,6 +218,8 @@ export default function BookAppointmentPage() {
           date: selectedDate,
           startTime: selectedTime.startTime,
           endTime: selectedTime.endTime,
+          rewardId: chosenReward?.id,
+          quotedRewardCost: chosenReward?.cost,
           customerPhone: customerPhone.trim() || undefined,
         }),
       });
@@ -218,6 +234,10 @@ export default function BookAppointmentPage() {
         setAvailableSlots([]);
         setSlotsAttempt((attempt) => attempt + 1);
         setStep(3);
+      } else if (error instanceof ApiError && error.status === 422) {
+        setBookingError(error.message);
+        setSelectedOffer(null);
+        setRewardAttempt((attempt) => attempt + 1);
       } else if (error instanceof ApiError && error.status === 401) {
         setBookingError("Tu sesión venció. Iniciá sesión para confirmar el turno.");
       } else {
@@ -353,6 +373,17 @@ export default function BookAppointmentPage() {
                 {selectedTime?.startTime} hs.
               </p>
               <p className="text-sm">Código de reserva: {confirmedId}</p>
+              {chosenReward && (
+                <p>
+                  Beneficio reservado: {chosenReward.name} · {chosenReward.cost} puntos
+                </p>
+              )}
+              <Link
+                className="text-sm underline"
+                href={`/review?businessId=${encodeURIComponent(businessId)}&appointmentId=${encodeURIComponent(confirmedId)}`}
+              >
+                Reseñar este turno después de la visita
+              </Link>
             </div>
           )}
           {profileError && (
@@ -748,6 +779,19 @@ export default function BookAppointmentPage() {
                     </div>
                   </div>
                 </div>
+              )}
+              {profile && (
+                <RewardCatalog
+                  key={`${profile.id}/${user?.uid}/${rewardAttempt}`}
+                  businessId={profile.id}
+                  token={isCustomer && token ? token : undefined}
+                  value={chosenReward}
+                  onChange={(reward) =>
+                    setSelectedOffer(
+                      reward && user ? { accountId: user.uid, businessId, reward } : null,
+                    )
+                  }
+                />
               )}
               {!authLoading && !isCustomer && (
                 <p className="text-sm">Iniciá sesión con una cuenta de cliente para confirmar.</p>
