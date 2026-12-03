@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { bookingThemeForDisplay, type BookingTheme } from "@/lib/business-branding";
 import {
   Calendar,
   Clock,
@@ -36,29 +37,12 @@ interface TimeSlot {
   endTime: string;
 }
 
-interface BookingTheme {
-  logoUrl: string;
-  bannerUrl: string;
-  slogan: string;
-  primaryColor: string;
-  themeMode: "light" | "dark";
-}
-
-const DEFAULT_THEME: BookingTheme = {
-  logoUrl:
-    "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?auto=format&fit=crop&w=200&q=80",
-  bannerUrl:
-    "https://images.unsplash.com/photo-1585747860715-2ba37e788b70?auto=format&fit=crop&w=1200&q=80",
-  slogan: "Cortes de alta precisión y estilo inigualable.",
-  primaryColor: "#2563eb",
-  themeMode: "light",
-};
-
 interface BusinessProfile {
   id: string;
   name: string;
   services?: Service[];
   employees?: Employee[];
+  bookingTheme?: Partial<BookingTheme>;
 }
 
 export default function BookAppointmentPage() {
@@ -70,8 +54,8 @@ export default function BookAppointmentPage() {
   const draftKey = `booking-draft:${businessId}`;
 
   const [step, setStep] = useState(1);
-  const [theme, setTheme] = useState<BookingTheme>(DEFAULT_THEME);
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
+  const theme = bookingThemeForDisplay(profile?.bookingTheme);
   const [profileError, setProfileError] = useState(false);
   const [profileAttempt, setProfileAttempt] = useState(0);
   const services = profile?.services ?? [];
@@ -91,23 +75,6 @@ export default function BookAppointmentPage() {
   const submission = useRef(false);
   const [bookingError, setBookingError] = useState("");
   const [confirmedId, setConfirmedId] = useState<string | null>(null);
-
-  // Cargar tema personalizado guardado por el dueño (TURN-126)
-  useEffect(() => {
-    if (typeof window !== "undefined" && businessId) {
-      const saved =
-        localStorage.getItem(`turnero_booking_theme_${businessId}`) ||
-        localStorage.getItem("turnero_booking_theme_global");
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          setTheme((prev) => ({ ...prev, ...parsed }));
-        } catch (e) {
-          console.error("Error al parsear el tema de reserva:", e);
-        }
-      }
-    }
-  }, [businessId]);
 
   useEffect(() => {
     const controller = new AbortController();

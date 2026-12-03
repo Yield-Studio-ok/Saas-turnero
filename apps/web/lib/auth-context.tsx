@@ -15,6 +15,7 @@ export type ExtendedUser = {
   name?: string;
   displayName?: string;
   businessName?: string;
+  avatarUrl?: string | null;
 };
 
 interface AuthContextType {
@@ -23,6 +24,7 @@ interface AuthContextType {
   loading: boolean;
   login: (email: string, password?: string) => Promise<void>;
   logout: () => void;
+  updateAccountProfile: (uid: string, profile: Pick<ExtendedUser, "name" | "avatarUrl">) => void;
   switchMockUser?: (key: any) => void;
 }
 
@@ -82,15 +84,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let active = true;
     const savedToken = localStorage.getItem("auth_token");
-    const savedUser = localStorage.getItem("auth_user");
 
-    if (savedToken && savedUser) {
+    if (savedToken) {
       apiFetch<ExtendedUser>("/me", { token: savedToken })
         .then((profile) => {
           if (active && localStorage.getItem("auth_token") === savedToken) {
             setToken(savedToken);
             setUser(profile);
-            localStorage.setItem("auth_user", JSON.stringify(profile));
             identifyUser(profile.uid, {
               email: profile.email,
               role: profile.role,
@@ -133,8 +133,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           method: "POST",
           body: JSON.stringify({ email: email.trim(), password: password || "" }),
         });
+        data.user = await apiFetch<ExtendedUser>("/me", { token: data.accessToken });
         localStorage.setItem("auth_token", data.accessToken);
-        localStorage.setItem("auth_user", JSON.stringify(data.user));
       }
       setToken(data.accessToken);
       setUser(data.user);
@@ -164,8 +164,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem("auth_user");
   };
 
+  const updateAccountProfile: AuthContextType["updateAccountProfile"] = (uid, profile) => {
+    setUser((current) => (current?.uid === uid ? { ...current, ...profile } : current));
+  };
+
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, token, loading, login, logout, updateAccountProfile }}>
       {children}
     </AuthContext.Provider>
   );

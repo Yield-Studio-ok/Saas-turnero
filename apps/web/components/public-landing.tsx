@@ -28,6 +28,7 @@ export interface LocalInfo {
   isOpen: boolean;
   imageUrls?: string[];
   avatarUrl?: string;
+  bannerUrl?: string;
 }
 
 const DEFAULT_LOCAL: LocalInfo = {
@@ -205,6 +206,13 @@ export function PublicLanding({
           <div className="w-full bg-white min-h-screen lg:min-h-0 shadow-2xl lg:shadow-sm flex flex-col relative border-x lg:border border-slate-200 lg:rounded-3xl overflow-hidden lg:col-span-7 xl:col-span-8">
             {/* Banner superior con gradiente de marca */}
             <div className="h-32 sm:h-40 lg:h-48 bg-gradient-to-r from-slate-900 via-blue-900 to-indigo-900 relative overflow-hidden">
+              {local.bannerUrl && (
+                <img
+                  src={local.bannerUrl}
+                  alt={`Portada de ${local.name}`}
+                  className="absolute inset-0 h-full w-full object-cover"
+                />
+              )}
               <div className="absolute inset-0 opacity-15 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:16px_16px]" />
 
               {/* Badge superior */}

@@ -40,8 +40,14 @@ model Business {
   owner       User             @relation(fields: [ownerId], references: [id])
   plan        SubscriptionPlan @default(BASIC)
   imageUrls   String[]         @default([])
+  bookingTheme Json?           @map("booking_theme")
+  phone        String?
+  address      String?
+  openingTime  String?         @map("opening_time")
+  closingTime  String?         @map("closing_time")
   createdAt   DateTime         @default(now()) @map("created_at")
   updatedAt   DateTime         @updatedAt @map("updated_at")
+
 
   employees    Employee[]
   schedules    Schedule[]
@@ -52,6 +58,8 @@ model Business {
   appointments   Appointment[]
   employeeBlocks EmployeeBlock[]
   customerRatings CustomerRating[]
+
+  media BusinessMedia[]
 
   @@map("businesses")
 }
@@ -261,4 +269,32 @@ model CustomerRating {
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   @@map("customer_ratings")
+}
+
+
+model AccountProfile {
+  uid         String  @id
+  name        String?
+  avatarUrl   String? @map("avatar_url")
+  avatarBytes Bytes?  @map("avatar_bytes")
+
+  @@map("account_profiles")
+}
+
+enum BusinessMediaKind {
+  LOGO
+  COVER
+  GALLERY
+}
+
+model BusinessMedia {
+  id         String            @id @default(uuid())
+  businessId String            @map("business_id")
+  business   Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  kind       BusinessMediaKind
+  position   Int
+  bytes      Bytes
+
+  @@unique([businessId, kind, position])
+  @@map("business_media")
 }

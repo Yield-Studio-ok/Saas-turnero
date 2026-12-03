@@ -7,9 +7,44 @@ import {
 import { PrismaService } from "../../prisma/prisma.service";
 import { FirebaseService } from "../auth/firebase.service";
 import type { AuthUser } from "../auth/auth.types";
-import { SubscriptionPlan } from "@prisma/client";
+import { Prisma, SubscriptionPlan } from "@prisma/client";
 import { CreateBusinessDto } from "./dto/create-business.dto";
 import { UpdateBusinessDto } from "./dto/update-business.dto";
+import { UpdateMyBusinessProfileDto } from "./dto/update-my-business-profile.dto";
+import {
+  businessMediaSelection,
+  businessMediaUrls,
+  ownedBusiness,
+} from "../profile-media/business-media";
+
+type StoredBranding = {
+  bookingTheme: Prisma.JsonValue;
+  imageUrls: string[];
+  media: Parameters<typeof businessMediaUrls>[0];
+};
+
+function themeFields(theme: Prisma.JsonValue | undefined) {
+  return theme && typeof theme === "object" && !Array.isArray(theme) ? theme : {};
+}
+
+function publicBranding(business?: StoredBranding | null, legacy?: Record<string, any>) {
+  const uploaded = businessMediaUrls(business?.media);
+  const theme = { ...themeFields(legacy?.bookingTheme), ...themeFields(business?.bookingTheme) };
+  const logoUrl = uploaded.logoUrl ?? theme.logoUrl ?? legacy?.logoUrl ?? legacy?.avatarUrl;
+  const bannerUrl = uploaded.bannerUrl ?? theme.bannerUrl ?? legacy?.bannerUrl ?? legacy?.coverUrl;
+  const imageUrls = uploaded.galleryUrls.length
+    ? uploaded.galleryUrls
+    : business?.imageUrls?.length
+      ? business.imageUrls
+      : (legacy?.imageUrls ?? legacy?.images);
+
+  return {
+    ...(logoUrl && { logoUrl, avatarUrl: logoUrl }),
+    ...(bannerUrl && { bannerUrl }),
+    ...(imageUrls && { imageUrls, images: imageUrls }),
+    bookingTheme: { ...theme, ...(logoUrl && { logoUrl }), ...(bannerUrl && { bannerUrl }) },
+  };
+}
 
 @Injectable()
 export class BusinessesService {
@@ -157,7 +192,16 @@ export class BusinessesService {
           // The managed catalog comes from PostgreSQL, even when it is empty.
           const storedBusiness = await this.prisma.business.findUnique({
             where: { id: tenantId },
-            select: { services: { where: { deletedAt: null } } },
+            select: {
+              services: { where: { deletedAt: null } },
+              media: businessMediaSelection,
+              bookingTheme: true,
+              imageUrls: true,
+              phone: true,
+              address: true,
+              openingTime: true,
+              closingTime: true,
+            },
           });
           const services: Array<Record<string, any>> = [];
           if (storedBusiness) {
@@ -193,16 +237,24 @@ export class BusinessesService {
               ? tenantData.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")
               : tenantId);
 
+          const branding = publicBranding(storedBusiness, tenantData);
+          const location = {
+            address: storedBusiness?.address ?? tenantData.address ?? "",
+            phone: storedBusiness?.phone ?? tenantData.phone ?? "",
+            openHours:
+              storedBusiness?.openingTime && storedBusiness?.closingTime
+                ? `${storedBusiness.openingTime} - ${storedBusiness.closingTime}`
+                : tenantData.openHours || "09:00 - 20:00",
+          };
           const profile = {
             ...tenantData,
+            ...branding,
+            ...location,
             id: tenantId,
             name: tenantData.name || trimmedIdentifier,
             slug: resolvedSlug,
             description: tenantData.description || tenantData.tagline || "",
             tagline: tenantData.tagline || tenantData.description || "",
-            address: tenantData.address || "",
-            phone: tenantData.phone || "",
-            openHours: tenantData.openHours || "09:00 - 20:00",
             rating: typeof tenantData.rating === "number" ? tenantData.rating : 5.0,
             reviewCount: typeof tenantData.reviewCount === "number" ? tenantData.reviewCount : 0,
             isOpen: typeof tenantData.isOpen === "boolean" ? tenantData.isOpen : true,
@@ -214,15 +266,16 @@ export class BusinessesService {
               slug: resolvedSlug,
               description: tenantData.description || tenantData.tagline || "",
               tagline: tenantData.tagline || tenantData.description || "",
-              address: tenantData.address || "",
-              phone: tenantData.phone || "",
-              openHours: tenantData.openHours || "09:00 - 20:00",
+              ...branding,
+              ...location,
               rating: typeof tenantData.rating === "number" ? tenantData.rating : 5.0,
               reviewCount: typeof tenantData.reviewCount === "number" ? tenantData.reviewCount : 0,
               isOpen: typeof tenantData.isOpen === "boolean" ? tenantData.isOpen : true,
             },
             tenant: {
               ...tenantData,
+              ...branding,
+              ...location,
               id: tenantId,
               name: tenantData.name || trimmedIdentifier,
               slug: resolvedSlug,
@@ -251,12 +304,17 @@ export class BusinessesService {
       include: {
         services: { where: { deletedAt: null } },
         employees: true,
+        media: businessMediaSelection,
       },
     });
 
     if (!business) {
       const allBusinesses = await this.prisma.business.findMany({
-        include: { services: { where: { deletedAt: null } }, employees: true },
+        include: {
+          services: { where: { deletedAt: null } },
+          employees: true,
+          media: businessMediaSelection,
+        },
       });
       const targetSlug = trimmedIdentifier.toLowerCase().replace(/[^a-z0-9]+/g, "-");
       business =
@@ -270,7 +328,7 @@ export class BusinessesService {
       throw new NotFoundException(`Tenant or Business '${trimmedIdentifier}' not found`);
     }
 
-    const { services = [], employees = [], ...businessData } = business;
+    const { services = [], employees = [], media, ...businessData } = business;
     const resolvedSlug = business.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
     const defaultImages = [
@@ -279,19 +337,26 @@ export class BusinessesService {
       "https://images.unsplash.com/photo-1621605815971-fbc98d665033?auto=format&fit=crop&w=1200&q=80",
     ];
 
-    const finalImages =
-      business.imageUrls && business.imageUrls.length > 0 ? business.imageUrls : defaultImages;
+    const branding = publicBranding({ ...businessData, media });
+    const finalImages = branding.imageUrls ?? defaultImages;
+    const location = {
+      address: business.address ?? "Atención al cliente",
+      phone: business.phone ?? "+54 9 11 0000-0000",
+      openHours:
+        business.openingTime && business.closingTime
+          ? `${business.openingTime} - ${business.closingTime}`
+          : "09:00 - 20:00",
+    };
 
     return {
       ...businessData,
+      ...branding,
+      ...location,
       id: business.id,
       name: business.name,
       slug: resolvedSlug,
       description: business.description || "",
       tagline: business.description || "Servicios profesionales y atención personalizada.",
-      address: "Atención al cliente",
-      phone: "+54 9 11 0000-0000",
-      openHours: "09:00 - 20:00",
       rating: 4.9,
       reviewCount: 28,
       isOpen: true,
@@ -318,9 +383,8 @@ export class BusinessesService {
         slug: resolvedSlug,
         description: business.description || "",
         tagline: business.description || "Servicios profesionales y atención personalizada.",
-        address: "Atención al cliente",
-        phone: "+54 9 11 0000-0000",
-        openHours: "09:00 - 20:00",
+        ...branding,
+        ...location,
         rating: 4.9,
         reviewCount: 28,
         isOpen: true,
@@ -328,6 +392,8 @@ export class BusinessesService {
       },
       tenant: {
         ...businessData,
+        ...branding,
+        ...location,
         id: business.id,
         name: business.name,
         slug: resolvedSlug,
@@ -594,46 +660,31 @@ export class BusinessesService {
     return this.getLegalSettings();
   }
 
-  async getMyProfile(identifier?: string) {
-    let business = null;
-    if (identifier) {
-      business = await this.prisma.business.findFirst({
-        where: {
-          OR: [{ id: identifier }, { ownerId: identifier }],
-        },
-      });
-    }
-    if (!business) {
-      business = await this.prisma.business.findFirst();
-    }
-    if (!business) {
-      throw new NotFoundException("Business not found");
-    }
-    return business;
+  async getMyProfile(user: AuthUser) {
+    return ownedBusiness(this.prisma, user);
   }
 
-  async updateMyProfile(identifier: string, data: any) {
-    let business = null;
-    if (identifier) {
-      business = await this.prisma.business.findFirst({
-        where: {
-          OR: [{ id: identifier }, { ownerId: identifier }],
-        },
-      });
-    }
-    if (!business) {
-      business = await this.prisma.business.findFirst();
-    }
-    if (!business) {
-      throw new NotFoundException("Business not found");
+  async updateMyProfile(user: AuthUser, { bookingTheme, ...data }: UpdateMyBusinessProfileDto) {
+    const business = await ownedBusiness(this.prisma, user);
+    const theme = themeFields(business.bookingTheme);
+    const canCustomize = user.role === "superadmin" || business.plan !== SubscriptionPlan.BASIC;
+
+    if (bookingTheme?.logoUrl) theme.logoUrl = bookingTheme.logoUrl;
+    if (bookingTheme?.bannerUrl) theme.bannerUrl = bookingTheme.bannerUrl;
+    if (canCustomize && bookingTheme) {
+      if (bookingTheme.slogan != null) theme.slogan = bookingTheme.slogan;
+      if (bookingTheme.primaryColor) theme.primaryColor = bookingTheme.primaryColor;
+      if (bookingTheme.themeMode) theme.themeMode = bookingTheme.themeMode;
     }
 
     return this.prisma.business.update({
       where: { id: business.id },
       data: {
-        name: data.name !== undefined ? data.name : undefined,
-        description: data.description !== undefined ? data.description : undefined,
+        ...data,
+        name: data.name?.trim() || undefined,
+        ...(bookingTheme && { bookingTheme: theme as Prisma.InputJsonObject }),
       },
+      include: { media: businessMediaSelection },
     });
   }
 }
