@@ -34,20 +34,10 @@ export function useAvailability(
     const dateStr = formatDateToYYYYMMDD(date);
 
     // Consultar directamente la API de NestJS en PostgreSQL en lugar de abrir WebChannels a Firestore
-    apiFetch<any[]>(`/appointments?businessId=${encodeURIComponent(localId)}&date=${dateStr}`)
-      .then((appointments) => {
+    const query = new URLSearchParams({ businessId: localId, date: dateStr });
+    apiFetch<TimeSlot[]>(`/appointments/booked-slots?${query}`)
+      .then((bookedSlots) => {
         if (!isMounted) return;
-        const bookedSlots: TimeSlot[] = (Array.isArray(appointments) ? appointments : [])
-          .filter(
-            (app) =>
-              app.status !== "Cancelado" &&
-              app.status !== "cancelado" &&
-              app.status !== "cancelled",
-          )
-          .map((app) => ({
-            startTime: app.startTime,
-            endTime: app.endTime,
-          }));
 
         const slots = calculateAvailableSlots({
           workingHours,

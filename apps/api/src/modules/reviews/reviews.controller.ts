@@ -1,4 +1,5 @@
-import { Controller, Post, Body, Get, Param, Query } from "@nestjs/common";
+import { Controller, Post, Body, Get, Param, Query, Req } from "@nestjs/common";
+import type { Request } from "express";
 import { ReviewsService } from "./reviews.service";
 import { CreateReviewDto } from "./dto/create-review.dto";
 import { CreateCustomerRatingDto } from "./dto/create-customer-rating.dto";
@@ -14,6 +15,11 @@ export class ReviewsController {
   @Post()
   create(@Body() createReviewDto: CreateReviewDto) {
     return this.reviewsService.create(createReviewDto);
+  }
+
+  @Post("appointment")
+  createLinked(@Req() req: Request, @Body() dto: CreateReviewDto) {
+    return this.reviewsService.create(dto, req.user);
   }
 
   @Public()

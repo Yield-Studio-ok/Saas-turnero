@@ -57,25 +57,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
-  const [currentAvatar, setCurrentAvatar] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const saved =
-        localStorage.getItem("user_profile_avatar") ||
-        localStorage.getItem("employee_profile_avatar");
-      if (saved) setCurrentAvatar(saved);
-    }
-
-    const handleProfileUpdated = (e: any) => {
-      if (e.detail?.avatarUrl) {
-        setCurrentAvatar(e.detail.avatarUrl);
-      }
-    };
-
-    window.addEventListener("profile:updated", handleProfileUpdated);
-    return () => window.removeEventListener("profile:updated", handleProfileUpdated);
-  }, []);
+  const currentAvatar = user?.avatarUrl;
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {

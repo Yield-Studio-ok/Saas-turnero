@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import { Turno } from "@/components/turnos/TurnoDetalleModal";
-import { Clock, Plus, Calendar, ChevronLeft, ChevronRight, Moon, Sun } from "lucide-react";
+import { Clock, Plus, Calendar, ChevronLeft, ChevronRight } from "lucide-react";
 
 interface Empleado {
   id: string;
@@ -49,6 +49,36 @@ function formatDateKey(d: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+const getCardClasses = (estado: Turno["estado"]) => {
+  switch (estado) {
+    case "confirmado":
+      return "bg-blue-950/60 border-blue-800/60 text-blue-100 border-l-4 border-l-blue-500 hover:bg-blue-900/70 hover:border-blue-700";
+    case "completado":
+      return "bg-emerald-950/60 border-emerald-800/60 text-emerald-100 border-l-4 border-l-emerald-500 hover:bg-emerald-900/70 hover:border-emerald-700";
+    case "pendiente":
+      return "bg-amber-950/60 border-amber-800/60 text-amber-100 border-l-4 border-l-amber-500 hover:bg-amber-900/70 hover:border-amber-700";
+    case "cancelado":
+      return "bg-rose-950/40 border-rose-900/40 text-rose-300 border-l-4 border-l-rose-500 opacity-60 hover:opacity-90";
+    default:
+      return "bg-slate-900/80 border-slate-700 text-slate-200 border-l-4 border-l-slate-500";
+  }
+};
+
+const getStatusBadge = (estado: Turno["estado"]) => {
+  switch (estado) {
+    case "confirmado":
+      return "bg-blue-500/20 text-blue-300 border-blue-500/30";
+    case "completado":
+      return "bg-emerald-500/20 text-emerald-300 border-emerald-500/30";
+    case "pendiente":
+      return "bg-amber-500/20 text-amber-300 border-amber-500/30";
+    case "cancelado":
+      return "bg-rose-500/20 text-rose-300 border-rose-500/30 line-through";
+    default:
+      return "bg-slate-800 text-slate-300 border-slate-700";
+  }
+};
+
 export function TurnoTimelineGrid({
   turnos,
   empleados,
@@ -60,8 +90,6 @@ export function TurnoTimelineGrid({
   onSlotClick,
   isEmployeeView = false,
 }: TurnoTimelineGridProps) {
-  // Theme state: Default dark aesthetic (Apple Calendar Dark / Cron)
-  const [isDark, setIsDark] = useState(true);
   const [internalViewMode, setInternalViewMode] = useState<"day" | "week">("day");
   const currentViewMode = controlledViewMode ?? internalViewMode;
 
@@ -127,61 +155,7 @@ export function TurnoTimelineGrid({
     return Array.from(turnos).sort((a, b) => a.horaInicio - b.horaInicio);
   }, [turnos]);
 
-  // Card classes based on theme and status
-  const getCardClasses = (estado: Turno["estado"]) => {
-    if (isDark) {
-      switch (estado) {
-        case "confirmado":
-          return "bg-blue-950/60 border-blue-800/60 text-blue-100 border-l-4 border-l-blue-500 hover:bg-blue-900/70 hover:border-blue-700";
-        case "completado":
-          return "bg-emerald-950/60 border-emerald-800/60 text-emerald-100 border-l-4 border-l-emerald-500 hover:bg-emerald-900/70 hover:border-emerald-700";
-        case "pendiente":
-          return "bg-amber-950/60 border-amber-800/60 text-amber-100 border-l-4 border-l-amber-500 hover:bg-amber-900/70 hover:border-amber-700";
-        case "cancelado":
-          return "bg-rose-950/40 border-rose-900/40 text-rose-300 border-l-4 border-l-rose-500 opacity-60 hover:opacity-90";
-        default:
-          return "bg-slate-900/80 border-slate-700 text-slate-200 border-l-4 border-l-slate-500";
-      }
-    } else {
-      switch (estado) {
-        case "confirmado":
-          return "bg-blue-50/95 border-blue-200 text-blue-950 border-l-4 border-l-blue-600 hover:bg-blue-100 hover:border-blue-300";
-        case "completado":
-          return "bg-emerald-50/95 border-emerald-200 text-emerald-950 border-l-4 border-l-emerald-600 hover:bg-emerald-100 hover:border-emerald-300";
-        case "pendiente":
-          return "bg-amber-50/95 border-amber-200 text-amber-950 border-l-4 border-l-amber-500 hover:bg-amber-100 hover:border-amber-300";
-        case "cancelado":
-          return "bg-rose-50/70 border-rose-200 text-rose-900 border-l-4 border-l-rose-400 opacity-60 hover:opacity-100";
-        default:
-          return "bg-slate-50 border-slate-200 text-slate-800 border-l-4 border-l-slate-400";
-      }
-    }
-  };
-
-  const getStatusBadge = (estado: Turno["estado"]) => {
-    switch (estado) {
-      case "confirmado":
-        return isDark
-          ? "bg-blue-500/20 text-blue-300 border-blue-500/30"
-          : "bg-blue-100 text-blue-800 border-blue-200";
-      case "completado":
-        return isDark
-          ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
-          : "bg-emerald-100 text-emerald-800 border-emerald-200";
-      case "pendiente":
-        return isDark
-          ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
-          : "bg-amber-100 text-amber-800 border-amber-200";
-      case "cancelado":
-        return isDark
-          ? "bg-rose-500/20 text-rose-300 border-rose-500/30 line-through"
-          : "bg-rose-100 text-rose-800 border-rose-200 line-through";
-      default:
-        return isDark
-          ? "bg-slate-800 text-slate-300 border-slate-700"
-          : "bg-slate-100 text-slate-700 border-slate-200";
-    }
-  };
+  const selectedDayTurnos = sortedTurnos.filter((turno) => turno.fecha === selectedDateStr);
 
   // Capitalized date label (e.g., "Miércoles, 21 de Octubre")
   const dateFormattedTitle = useMemo(() => {
@@ -195,44 +169,28 @@ export function TurnoTimelineGrid({
   }, [selectedDate]);
 
   return (
-    <div
-      className={`w-full rounded-2xl transition-colors duration-200 border ${
-        isDark
-          ? "bg-[#090d16] text-slate-100 border-slate-800/80 shadow-2xl"
-          : "bg-slate-50 text-slate-900 border-slate-200 shadow-sm"
-      }`}
-    >
+    <div className="w-full rounded-2xl transition-colors duration-200 border bg-[#090d16] text-slate-100 border-slate-800/80 shadow-2xl">
       {/* HEADER CRON / NOTION CALENDAR */}
-      <div
-        className={`px-4 sm:px-6 py-3.5 border-b flex flex-wrap items-center justify-between gap-3 ${
-          isDark ? "bg-[#0d1322] border-slate-800/80" : "bg-white border-slate-200"
-        }`}
-      >
+      <div className="px-4 sm:px-6 py-3.5 border-b flex flex-wrap items-center justify-between gap-3 bg-[#0d1322] border-slate-800/80">
         {/* Date Title & Navigation */}
         <div className="flex items-center gap-3">
           <div className="flex items-center rounded-xl border p-0.5 border-slate-700/60 bg-slate-800/40">
             <button
               onClick={handlePrevDay}
-              className={`p-1.5 rounded-lg transition cursor-pointer ${
-                isDark ? "hover:bg-slate-700 text-slate-300" : "hover:bg-slate-200 text-slate-700"
-              }`}
+              className="p-1.5 rounded-lg transition cursor-pointer hover:bg-slate-700 text-slate-300"
               title="Día / Semana anterior"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
               onClick={handleToday}
-              className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
-                isDark ? "hover:bg-slate-700 text-slate-200" : "hover:bg-slate-200 text-slate-800"
-              }`}
+              className="px-2.5 py-1 text-xs font-semibold rounded-lg transition cursor-pointer hover:bg-slate-700 text-slate-200"
             >
               Hoy
             </button>
             <button
               onClick={handleNextDay}
-              className={`p-1.5 rounded-lg transition cursor-pointer ${
-                isDark ? "hover:bg-slate-700 text-slate-300" : "hover:bg-slate-200 text-slate-700"
-              }`}
+              className="p-1.5 rounded-lg transition cursor-pointer hover:bg-slate-700 text-slate-300"
               title="Día / Semana siguiente"
             >
               <ChevronRight className="w-4 h-4" />
@@ -244,74 +202,48 @@ export function TurnoTimelineGrid({
           </h3>
         </div>
 
-        {/* View Switcher, Stats & Theme Toggle */}
+        {/* View Switcher and Stats */}
         <div className="flex items-center gap-2.5">
           {/* Citas counter badge */}
-          <div
-            className={`hidden sm:flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold border ${
-              isDark
-                ? "bg-slate-800/80 border-slate-700 text-slate-300"
-                : "bg-slate-100 border-slate-200 text-slate-700"
-            }`}
-          >
+          <div className="hidden sm:flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold border bg-slate-800/80 border-slate-700 text-slate-300">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>{sortedTurnos.length} citas hoy</span>
+            <span>
+              {currentViewMode === "day" ? selectedDayTurnos.length : sortedTurnos.length} citas
+            </span>
           </div>
 
           {/* View Mode Toggle: Día / Semana */}
-          <div
-            className={`flex items-center p-0.5 rounded-xl border text-xs font-semibold ${
-              isDark ? "bg-slate-900 border-slate-800" : "bg-slate-100 border-slate-200"
-            }`}
-          >
+          <div className="flex items-center p-0.5 rounded-xl border text-xs font-semibold bg-slate-900 border-slate-800">
             <button
               onClick={() => setViewMode("day")}
+              aria-pressed={currentViewMode === "day"}
               className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
                 currentViewMode === "day"
                   ? "bg-blue-600 text-white shadow-xs"
-                  : isDark
-                    ? "text-slate-400 hover:text-white"
-                    : "text-slate-600 hover:text-slate-900"
+                  : "text-slate-400 hover:text-white"
               }`}
             >
               Día <span className="opacity-60 text-[10px] font-mono hidden md:inline">[D]</span>
             </button>
             <button
               onClick={() => setViewMode("week")}
+              aria-pressed={currentViewMode === "week"}
               className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
                 currentViewMode === "week"
                   ? "bg-blue-600 text-white shadow-xs"
-                  : isDark
-                    ? "text-slate-400 hover:text-white"
-                    : "text-slate-600 hover:text-slate-900"
+                  : "text-slate-400 hover:text-white"
               }`}
             >
               Semana <span className="opacity-60 text-[10px] font-mono hidden md:inline">[W]</span>
             </button>
           </div>
-
-          {/* Theme Mode Toggle (Apple Calendar Dark vs Notion Light) */}
-          <button
-            onClick={() => setIsDark(!isDark)}
-            className={`p-2 rounded-xl border transition cursor-pointer ${
-              isDark
-                ? "bg-slate-800/80 border-slate-700 text-amber-400 hover:bg-slate-800"
-                : "bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200"
-            }`}
-            title={
-              isDark ? "Cambiar a Estilo Notion Claro" : "Cambiar a Estilo Apple Calendar Oscuro"
-            }
-          >
-            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
         </div>
       </div>
 
       {/* MINI DATE STRIP (NOTION CALENDAR / CRON DAY SELECTOR) */}
       <div
-        className={`px-4 sm:px-6 py-2.5 border-b flex items-center justify-between gap-1 overflow-x-auto text-xs ${
-          isDark ? "bg-[#0b0f1a] border-slate-800/60" : "bg-slate-100/60 border-slate-200"
-        }`}
+        aria-label="Fechas de la semana"
+        className={`px-4 sm:px-6 py-2.5 border-b flex items-center justify-between gap-1 overflow-x-auto text-xs bg-[#0b0f1a] border-slate-800/60 ${currentViewMode === "week" ? "md:hidden" : ""}`}
       >
         <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mr-2 hidden sm:inline">
           Semana:
@@ -326,17 +258,14 @@ export function TurnoTimelineGrid({
             return (
               <button
                 key={formatDateKey(d)}
-                onClick={() => onDateChange && onDateChange(d)}
+                onClick={() => onDateChange?.(d)}
+                aria-pressed={isSelected}
                 className={`flex-1 py-1 px-2 rounded-xl text-center transition cursor-pointer border ${
                   isSelected
                     ? "bg-blue-600 text-white font-bold border-blue-500 shadow-sm"
                     : isToday
-                      ? isDark
-                        ? "bg-slate-800 border-blue-500/60 text-blue-400 font-semibold"
-                        : "bg-white border-blue-300 text-blue-600 font-semibold"
-                      : isDark
-                        ? "border-transparent text-slate-400 hover:bg-slate-800 hover:text-slate-200"
-                        : "border-transparent text-slate-600 hover:bg-white hover:text-slate-900"
+                      ? "bg-slate-800 border-blue-500/60 text-blue-400 font-semibold"
+                      : "border-transparent text-slate-400 hover:bg-slate-800 hover:text-slate-200"
                 }`}
               >
                 <span className="text-[10px] uppercase block tracking-wider opacity-80">
@@ -354,7 +283,7 @@ export function TurnoTimelineGrid({
         <div className="flex items-center justify-between pb-2 border-b border-slate-700/50">
           <span className="text-xs font-semibold flex items-center gap-1.5 opacity-80">
             <Calendar className="w-4 h-4 text-blue-500" />
-            <span>Turnos de la fecha ({sortedTurnos.length})</span>
+            <span>Turnos de la fecha ({selectedDayTurnos.length})</span>
           </span>
           {onSlotClick && empleados[0] && (
             <button
@@ -366,13 +295,13 @@ export function TurnoTimelineGrid({
           )}
         </div>
 
-        {sortedTurnos.length === 0 ? (
+        {selectedDayTurnos.length === 0 ? (
           <div className="py-12 text-center text-slate-500 text-xs">
             No hay citas agendadas para esta fecha.
           </div>
         ) : (
           <div className="space-y-2">
-            {sortedTurnos.map((turno) => {
+            {selectedDayTurnos.map((turno) => {
               const startH = Math.floor(turno.horaInicio);
               const startM = Math.round((turno.horaInicio % 1) * 60);
               const endH = Math.floor(turno.horaInicio + turno.duracion);
@@ -414,25 +343,16 @@ export function TurnoTimelineGrid({
       </div>
 
       {/* DESKTOP CONTINUOUS TIMELINE CANVAS (>= 768px) */}
-      <div className="hidden md:block overflow-x-auto select-none p-4">
-        <div
-          className={`min-w-[750px] border rounded-2xl overflow-hidden ${
-            isDark ? "bg-[#0b0f19] border-slate-800/80" : "bg-white border-slate-200"
-          }`}
-        >
+      <div
+        role="region"
+        aria-label="Grilla de horarios"
+        tabIndex={0}
+        className="hidden md:block m-4 max-h-[min(65vh,44rem)] overflow-auto select-none rounded-2xl border border-slate-800/80 bg-[#0b0f19]"
+      >
+        <div className="min-w-[750px]">
           {/* Header Row: Columns (Day View = Empleados, Week View = 7 Days) */}
-          <div
-            className={`flex border-b sticky top-0 z-20 backdrop-blur-md ${
-              isDark
-                ? "bg-[#0d1322]/95 border-slate-800/80 text-slate-300"
-                : "bg-slate-50/95 border-slate-200 text-slate-700"
-            }`}
-          >
-            <div
-              className={`w-20 shrink-0 border-r flex items-center justify-center py-3 text-[11px] font-bold uppercase tracking-wider ${
-                isDark ? "border-slate-800/80 text-slate-500" : "border-slate-200 text-slate-400"
-              }`}
-            >
+          <div className="flex border-b sticky top-0 z-20 bg-[#0d1322] border-slate-800/80 text-slate-300">
+            <div className="w-20 shrink-0 border-r flex items-center justify-center py-3 text-[11px] font-bold uppercase tracking-wider border-slate-800/80 text-slate-500">
               Hora
             </div>
 
@@ -440,9 +360,7 @@ export function TurnoTimelineGrid({
               ? empleados.map((emp) => (
                   <div
                     key={emp.id}
-                    className={`flex-1 border-r last:border-r-0 text-center py-3 px-2 ${
-                      isDark ? "border-slate-800/80" : "border-slate-200"
-                    }`}
+                    className="min-w-0 flex-1 border-r last:border-r-0 text-center py-3 px-2 border-slate-800/80"
                   >
                     <span className="text-xs font-bold truncate block">{emp.nombre}</span>
                     {isEmployeeView && (
@@ -457,12 +375,12 @@ export function TurnoTimelineGrid({
                   const dayNum = d.getDate();
 
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={formatDateKey(d)}
-                      onClick={() => onDateChange && onDateChange(d)}
-                      className={`flex-1 border-r last:border-r-0 text-center py-2.5 px-2 cursor-pointer transition ${
-                        isDark ? "border-slate-800/80" : "border-slate-200"
-                      } ${isSelected ? (isDark ? "bg-slate-800/50" : "bg-blue-50/50") : ""}`}
+                      onClick={() => onDateChange?.(d)}
+                      aria-pressed={isSelected}
+                      className={`min-w-0 flex-1 border-r last:border-r-0 text-center py-2.5 px-2 cursor-pointer transition border-slate-800/80 ${isSelected ? "bg-slate-800/50" : ""}`}
                     >
                       <span className="text-[10px] uppercase font-bold tracking-wider block opacity-70">
                         {dayName}
@@ -474,7 +392,7 @@ export function TurnoTimelineGrid({
                       >
                         {dayNum}
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
           </div>
@@ -482,26 +400,14 @@ export function TurnoTimelineGrid({
           {/* Timeline Grid Container */}
           <div className="relative flex" style={{ height: `${TOTAL_HEIGHT}px` }}>
             {/* Hour Markers Column */}
-            <div
-              className={`w-20 shrink-0 border-r relative ${
-                isDark ? "border-slate-800/80 bg-[#090d16]/70" : "border-slate-200 bg-slate-50/50"
-              }`}
-            >
+            <div className="w-20 shrink-0 border-r relative border-slate-800/80 bg-[#090d16]/70">
               {hoursArray.map((hour, idx) => (
                 <div
                   key={hour}
-                  className={`absolute left-0 right-0 border-b flex items-start justify-center ${
-                    isDark ? "border-slate-800/60" : "border-slate-200"
-                  }`}
+                  className="absolute left-0 right-0 border-b flex items-start justify-center border-slate-800/60"
                   style={{ top: `${idx * PIXELS_PER_HOUR}px`, height: `${PIXELS_PER_HOUR}px` }}
                 >
-                  <span
-                    className={`text-[11px] font-mono font-semibold -mt-2.5 px-1.5 py-0.5 rounded border shadow-2xs ${
-                      isDark
-                        ? "bg-[#0f172a] text-slate-400 border-slate-800"
-                        : "bg-white text-slate-500 border-slate-200"
-                    }`}
-                  >
+                  <span className="text-[11px] font-mono font-semibold mt-1 px-1.5 py-0.5 rounded border shadow-2xs bg-[#0f172a] text-slate-400 border-slate-800">
                     {hour.toString().padStart(2, "0")}:00
                   </span>
                 </div>
@@ -513,26 +419,20 @@ export function TurnoTimelineGrid({
               empleados.map((emp) => (
                 <div
                   key={emp.id}
-                  className={`flex-1 border-r last:border-r-0 relative group ${
-                    isDark ? "border-slate-800/80" : "border-slate-200"
-                  }`}
+                  className="min-w-0 flex-1 border-r last:border-r-0 relative group border-slate-800/80"
                 >
                   {/* Grid hour lines & Hover fast scheduling */}
                   {hoursArray.map((hour, idx) => (
                     <React.Fragment key={hour}>
                       <div
-                        className={`absolute left-0 right-0 border-b pointer-events-none ${
-                          isDark ? "border-slate-800/50" : "border-slate-100"
-                        }`}
+                        className="absolute left-0 right-0 border-b pointer-events-none border-slate-800/50"
                         style={{
                           top: `${idx * PIXELS_PER_HOUR}px`,
                           height: `${PIXELS_PER_HOUR / 2}px`,
                         }}
                       />
                       <div
-                        className={`absolute left-0 right-0 border-b border-dashed pointer-events-none ${
-                          isDark ? "border-slate-800/30" : "border-slate-100/80"
-                        }`}
+                        className="absolute left-0 right-0 border-b border-dashed pointer-events-none border-slate-800/30"
                         style={{
                           top: `${idx * PIXELS_PER_HOUR + PIXELS_PER_HOUR / 2}px`,
                           height: `${PIXELS_PER_HOUR / 2}px`,
@@ -543,19 +443,11 @@ export function TurnoTimelineGrid({
                       {onSlotClick && (
                         <div
                           onClick={() => onSlotClick(hour, emp.id, selectedDate)}
-                          className={`absolute left-0 right-0 h-[37px] opacity-0 hover:opacity-100 transition flex items-center justify-center cursor-pointer z-5 ${
-                            isDark ? "hover:bg-blue-600/10" : "hover:bg-blue-50/60"
-                          }`}
+                          className="absolute left-0 right-0 h-[37px] opacity-0 hover:opacity-100 transition flex items-center justify-center cursor-pointer z-5 hover:bg-blue-600/10"
                           style={{ top: `${idx * PIXELS_PER_HOUR}px` }}
                           title={`Agendar a las ${hour.toString().padStart(2, "0")}:00`}
                         >
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shadow-xs flex items-center gap-1 ${
-                              isDark
-                                ? "bg-slate-800 text-blue-400 border-slate-700"
-                                : "bg-white text-blue-600 border-blue-200"
-                            }`}
-                          >
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border shadow-xs flex items-center gap-1 bg-slate-800 text-blue-400 border-slate-700">
                             <Plus className="w-3 h-3" /> {hour.toString().padStart(2, "0")}:00
                           </span>
                         </div>
@@ -565,19 +457,11 @@ export function TurnoTimelineGrid({
                       {onSlotClick && (
                         <div
                           onClick={() => onSlotClick(hour + 0.5, emp.id, selectedDate)}
-                          className={`absolute left-0 right-0 h-[37px] opacity-0 hover:opacity-100 transition flex items-center justify-center cursor-pointer z-5 ${
-                            isDark ? "hover:bg-blue-600/10" : "hover:bg-blue-50/60"
-                          }`}
+                          className="absolute left-0 right-0 h-[37px] opacity-0 hover:opacity-100 transition flex items-center justify-center cursor-pointer z-5 hover:bg-blue-600/10"
                           style={{ top: `${idx * PIXELS_PER_HOUR + PIXELS_PER_HOUR / 2}px` }}
                           title={`Agendar a las ${hour.toString().padStart(2, "0")}:30`}
                         >
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shadow-xs flex items-center gap-1 ${
-                              isDark
-                                ? "bg-slate-800 text-blue-400 border-slate-700"
-                                : "bg-white text-blue-600 border-blue-200"
-                            }`}
-                          >
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border shadow-xs flex items-center gap-1 bg-slate-800 text-blue-400 border-slate-700">
                             <Plus className="w-3 h-3" /> {hour.toString().padStart(2, "0")}:30
                           </span>
                         </div>
@@ -587,7 +471,7 @@ export function TurnoTimelineGrid({
 
                   {/* Render Appointments */}
                   {turnos
-                    .filter((t) => t.empleadoId === emp.id || empleados.length === 1)
+                    .filter((t) => t.empleadoId === emp.id)
                     .map((turno) => {
                       const topOffset = (turno.horaInicio - START_HOUR) * PIXELS_PER_HOUR;
                       const cardHeight = Math.max(36, turno.duracion * PIXELS_PER_HOUR - 4);
@@ -653,52 +537,38 @@ export function TurnoTimelineGrid({
               weekDays.map((day) => {
                 const dayKey = formatDateKey(day);
                 const isSelectedDay = dayKey === selectedDateStr;
-                const targetEmpId = empleados[0]?.id || "emp1";
+                const targetEmpId = empleados[0]?.id;
 
                 return (
                   <div
                     key={dayKey}
-                    className={`flex-1 border-r last:border-r-0 relative group ${
-                      isDark ? "border-slate-800/80" : "border-slate-200"
-                    } ${isSelectedDay ? (isDark ? "bg-slate-900/30" : "bg-blue-50/20") : ""}`}
+                    className={`min-w-0 flex-1 border-r last:border-r-0 relative group border-slate-800/80 ${isSelectedDay ? "bg-slate-900/30" : ""}`}
                   >
                     {hoursArray.map((hour, idx) => (
                       <React.Fragment key={hour}>
                         <div
-                          className={`absolute left-0 right-0 border-b pointer-events-none ${
-                            isDark ? "border-slate-800/50" : "border-slate-100"
-                          }`}
+                          className="absolute left-0 right-0 border-b pointer-events-none border-slate-800/50"
                           style={{
                             top: `${idx * PIXELS_PER_HOUR}px`,
                             height: `${PIXELS_PER_HOUR / 2}px`,
                           }}
                         />
                         <div
-                          className={`absolute left-0 right-0 border-b border-dashed pointer-events-none ${
-                            isDark ? "border-slate-800/30" : "border-slate-100/80"
-                          }`}
+                          className="absolute left-0 right-0 border-b border-dashed pointer-events-none border-slate-800/30"
                           style={{
                             top: `${idx * PIXELS_PER_HOUR + PIXELS_PER_HOUR / 2}px`,
                             height: `${PIXELS_PER_HOUR / 2}px`,
                           }}
                         />
 
-                        {onSlotClick && (
+                        {onSlotClick && targetEmpId && (
                           <div
                             onClick={() => onSlotClick(hour, targetEmpId, day)}
-                            className={`absolute left-0 right-0 h-[37px] opacity-0 hover:opacity-100 transition flex items-center justify-center cursor-pointer z-5 ${
-                              isDark ? "hover:bg-blue-600/10" : "hover:bg-blue-50/60"
-                            }`}
+                            className="absolute left-0 right-0 h-[37px] opacity-0 hover:opacity-100 transition flex items-center justify-center cursor-pointer z-5 hover:bg-blue-600/10"
                             style={{ top: `${idx * PIXELS_PER_HOUR}px` }}
                             title={`Agendar turno el ${dayKey} a las ${hour}:00`}
                           >
-                            <span
-                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border shadow-xs ${
-                                isDark
-                                  ? "bg-slate-800 text-blue-400 border-slate-700"
-                                  : "bg-white text-blue-600 border-blue-200"
-                              }`}
-                            >
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full border shadow-xs bg-slate-800 text-blue-400 border-slate-700">
                               <Plus className="w-2.5 h-2.5" />
                             </span>
                           </div>
@@ -708,7 +578,7 @@ export function TurnoTimelineGrid({
 
                     {/* Turnos for this day */}
                     {turnos
-                      .filter((t) => !t.fecha || t.fecha === dayKey)
+                      .filter((t) => t.fecha === dayKey)
                       .map((turno) => {
                         const topOffset = (turno.horaInicio - START_HOUR) * PIXELS_PER_HOUR;
                         const cardHeight = Math.max(36, turno.duracion * PIXELS_PER_HOUR - 4);

@@ -1,14 +1,10 @@
 "use client";
 
+import { RewardCatalog } from "@/components/rewards/reward-program";
+
 import { useState, useMemo, useEffect } from "react";
 import { apiFetch } from "@/lib/api";
-import { DateTimePickerModal, type SelectedDateTime } from "./booking/date-time-picker-modal";
-import {
-  CustomerBookingModal,
-  type CustomerBookingFormData,
-} from "./booking/customer-booking-modal";
-import { useAuth } from "@/lib/auth-context";
-import { useRouter, usePathname } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { captureEvent } from "@/lib/posthog";
 
 export interface ServiceItem {
@@ -34,6 +30,7 @@ export interface LocalInfo {
   isOpen: boolean;
   imageUrls?: string[];
   avatarUrl?: string;
+  bannerUrl?: string;
 }
 
 const DEFAULT_LOCAL: LocalInfo = {
@@ -135,9 +132,7 @@ export function PublicLanding({
   initialLocal,
   initialServices = DEFAULT_SERVICES,
 }: PublicLandingProps) {
-  const { user, token } = useAuth();
   const router = useRouter();
-  const pathname = usePathname();
 
   const local: LocalInfo = {
     ...DEFAULT_LOCAL,
@@ -153,12 +148,9 @@ export function PublicLanding({
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<string>("Todos");
   const [searchQuery, setSearchQuery] = useState("");
-  const [showNextStepModal, setShowNextStepModal] = useState(false);
   const [showEmployeeModal, setShowEmployeeModal] = useState(false);
-  const [showCustomerModal, setShowCustomerModal] = useState(false);
   const [employees, setEmployees] = useState<any[]>([]);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
-  const [selectedDateTime, setSelectedDateTime] = useState<SelectedDateTime | null>(null);
 
   // Fetch employees
   useEffect(() => {
@@ -170,34 +162,6 @@ export function PublicLanding({
         .catch(console.error);
     }
   }, [local.id]);
-
-  const handleBookingSubmit = async (formData: CustomerBookingFormData) => {
-    if (!selectedService || !selectedDateTime) return;
-    const { createAppointment } = await import("../lib/appointments-service");
-    const targetLocalId = (local as any).id || local.slug;
-    const targetEmployeeId =
-      selectedEmployeeId || (selectedService as any).employeeId || employees[0]?.id || "general";
-    const id = await createAppointment(
-      targetLocalId,
-      {
-        employeeId: targetEmployeeId,
-        serviceId: selectedService.id,
-        serviceName: selectedService.name,
-        date: selectedDateTime.date,
-        startTime: selectedDateTime.timeSlot,
-        endTime: selectedDateTime.endTime,
-        duration: selectedService.duration,
-        price: selectedService.price,
-        customerName: formData.customerName,
-        customerPhone: formData.customerPhone,
-        customerEmail: formData.customerEmail,
-        notes: formData.notes,
-        status: "confirmed",
-      },
-      token || undefined,
-    );
-    return { id };
-  };
 
   const filteredServices = useMemo(() => {
     return initialServices.filter((service) => {
@@ -215,55 +179,20 @@ export function PublicLanding({
     return initialServices.find((s) => s.id === selectedServiceId) || null;
   }, [initialServices, selectedServiceId]);
 
-  // Restore pending booking
-  useEffect(() => {
-    if (user && typeof window !== "undefined") {
-      const pending = localStorage.getItem("pendingBooking");
-      if (pending) {
-        try {
-          const data = JSON.parse(pending);
-          if (data.localId === local.id) {
-            setSelectedServiceId(data.serviceId);
-            setSelectedEmployeeId(data.employeeId);
-            setSelectedDateTime(data.dateTime);
-            setShowCustomerModal(true);
-          }
-        } catch {}
-        localStorage.removeItem("pendingBooking");
-      }
-    }
-  }, [user, local.id]);
-
   const handleProceedBooking = () => {
-    captureEvent("landing_cta_clicked", {
-      action: selectedDateTime ? "proceed_to_booking_form" : "select_date_time",
-      localId: (local as any).id || local.slug,
-      serviceId: selectedService?.id,
-      serviceName: selectedService?.name,
-    });
-    if (selectedDateTime) {
-      if (!user) {
-        // Save state and redirect
-        localStorage.setItem(
-          "pendingBooking",
-          JSON.stringify({
-            localId: (local as any).id || local.slug,
-            serviceId: selectedService?.id,
-            employeeId: selectedEmployeeId || "general",
-            dateTime: selectedDateTime,
-          }),
-        );
-        router.push("/login?callbackUrl=" + encodeURIComponent(pathname));
-      } else {
-        setShowCustomerModal(true);
-      }
-    } else if (selectedService) {
-      if (employees.length > 0 && !selectedEmployeeId) {
-        setShowEmployeeModal(true);
-      } else {
-        setShowNextStepModal(true);
-      }
+    if (!selectedService) return;
+    const businessId = local.id || local.slug;
+    const query = new URLSearchParams({ serviceId: selectedService.id });
+    if (selectedEmployeeId && selectedEmployeeId !== "general") {
+      query.set("employeeId", selectedEmployeeId);
     }
+    captureEvent("booking_step", {
+      action: "select_date_time",
+      localId: businessId,
+      serviceId: selectedService.id,
+      serviceName: selectedService.name,
+    });
+    router.push(`/book/${encodeURIComponent(businessId)}?${query}`);
   };
 
   return (
@@ -279,6 +208,13 @@ export function PublicLanding({
           <div className="w-full bg-white min-h-screen lg:min-h-0 shadow-2xl lg:shadow-sm flex flex-col relative border-x lg:border border-slate-200 lg:rounded-3xl overflow-hidden lg:col-span-7 xl:col-span-8">
             {/* Banner superior con gradiente de marca */}
             <div className="h-32 sm:h-40 lg:h-48 bg-gradient-to-r from-slate-900 via-blue-900 to-indigo-900 relative overflow-hidden">
+              {local.bannerUrl && (
+                <img
+                  src={local.bannerUrl}
+                  alt={`Portada de ${local.name}`}
+                  className="absolute inset-0 h-full w-full object-cover"
+                />
+              )}
               <div className="absolute inset-0 opacity-15 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:16px_16px]" />
 
               {/* Badge superior */}
@@ -288,11 +224,7 @@ export function PublicLanding({
                   {local.isOpen ? "Abierto hoy" : "Cerrado"}
                 </span>
                 <span className="text-xs text-white/80 font-medium px-2 py-0.5 rounded bg-white/10 backdrop-blur-md">
-                  {selectedDateTime
-                    ? "Paso 3: Tus Datos"
-                    : selectedService
-                      ? "Paso 2: Elige Fecha"
-                      : "Paso 1: Elige Servicio"}
+                  {selectedService ? "Servicio seleccionado" : "Elegí un servicio"}
                 </span>
               </div>
             </div>
@@ -362,6 +294,8 @@ export function PublicLanding({
                   <span>{local.phone}</span>
                 </div>
               </div>
+
+              {local.id && <RewardCatalog businessId={local.id} />}
 
               {/* Carrusel de Fotos del Local */}
               {local.imageUrls && local.imageUrls.length > 0 && (
@@ -463,7 +397,6 @@ export function PublicLanding({
                         type="button"
                         onClick={() => {
                           setSelectedServiceId(isSelected ? null : service.id);
-                          setSelectedDateTime(null);
                         }}
                         className={`w-full text-left p-4 rounded-2xl border transition-all duration-200 relative group flex items-start justify-between gap-3 cursor-pointer ${
                           isSelected
@@ -544,11 +477,7 @@ export function PublicLanding({
                   <p className="text-xs text-slate-500">Resumen y confirmación directa</p>
                 </div>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/60">
-                  {selectedDateTime
-                    ? "Paso 3 de 3"
-                    : selectedService
-                      ? "Paso 2 de 3"
-                      : "Paso 1 de 3"}
+                  {selectedService ? "Servicio seleccionado" : "Elegí un servicio"}
                 </span>
               </div>
 
@@ -604,7 +533,6 @@ export function PublicLanding({
                           type="button"
                           onClick={() => {
                             setSelectedServiceId(null);
-                            setSelectedDateTime(null);
                           }}
                           className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 hover:underline mt-1 cursor-pointer"
                         >
@@ -660,9 +588,7 @@ export function PublicLanding({
                           <div className="font-bold text-slate-900 truncate">
                             {selectedEmployeeId === "general" || !selectedEmployeeId
                               ? "Cualquier profesional"
-                              : `${employees.find((e) => e.id === selectedEmployeeId)?.firstName} ${
-                                  employees.find((e) => e.id === selectedEmployeeId)?.lastName || ""
-                                }`}
+                              : employees.find((e) => e.id === selectedEmployeeId)?.name}
                           </div>
                           <div className="text-[11px] text-slate-500">
                             {selectedEmployeeId === "general" || !selectedEmployeeId
@@ -676,58 +602,6 @@ export function PublicLanding({
                         <span className="text-xs text-slate-400 font-semibold shrink-0">➔</span>
                       )}
                     </div>
-                  </div>
-
-                  {/* Selector de Fecha y Horario */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
-                      <span>Fecha y Horario:</span>
-                      {selectedDateTime && (
-                        <button
-                          type="button"
-                          onClick={() => setShowNextStepModal(true)}
-                          className="text-blue-600 hover:underline font-bold cursor-pointer"
-                        >
-                          Cambiar
-                        </button>
-                      )}
-                    </div>
-                    {selectedDateTime ? (
-                      <div
-                        onClick={() => setShowNextStepModal(true)}
-                        className="p-3 bg-blue-50/70 border border-blue-200 rounded-2xl flex items-center justify-between cursor-pointer hover:bg-blue-50 transition"
-                      >
-                        <div className="flex items-center gap-2.5 text-xs text-blue-950">
-                          <div className="w-8 h-8 rounded-full bg-blue-200/80 text-blue-700 flex items-center justify-center shrink-0">
-                            <CalendarIcon className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <div className="font-bold text-slate-900">
-                              {selectedDateTime.dateFormatted}
-                            </div>
-                            <div className="text-[11px] text-blue-700 font-semibold">
-                              {selectedDateTime.timeSlot} hs
-                            </div>
-                          </div>
-                        </div>
-                        <span className="text-xs text-blue-400 font-semibold shrink-0">➔</span>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (employees.length > 0 && !selectedEmployeeId) {
-                            setShowEmployeeModal(true);
-                          } else {
-                            setShowNextStepModal(true);
-                          }
-                        }}
-                        className="w-full p-3 rounded-2xl border-2 border-dashed border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 text-slate-600 hover:text-blue-700 flex items-center justify-center gap-2 text-xs font-bold transition cursor-pointer"
-                      >
-                        <CalendarIcon className="w-4 h-4 text-blue-600" />
-                        <span>Elegir fecha y horario</span>
-                      </button>
-                    )}
                   </div>
 
                   {/* Desglose de Pago */}
@@ -758,7 +632,7 @@ export function PublicLanding({
                     onClick={handleProceedBooking}
                     className="w-full bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold py-3.5 px-4 rounded-xl shadow-md shadow-blue-600/25 flex items-center justify-center gap-2 text-sm transition-all cursor-pointer"
                   >
-                    <span>{selectedDateTime ? "Confirmar Reserva" : "Elegir Fecha y Horario"}</span>
+                    <span>Elegir Fecha y Horario</span>
                     <ArrowRightIcon className="w-4 h-4" />
                   </button>
 
@@ -819,7 +693,7 @@ export function PublicLanding({
                       Profesional:{" "}
                       {selectedEmployeeId === "general"
                         ? "Cualquiera"
-                        : employees.find((e) => e.id === selectedEmployeeId)?.firstName}
+                        : employees.find((e) => e.id === selectedEmployeeId)?.name}
                     </span>
                   </div>
                   <button
@@ -832,32 +706,12 @@ export function PublicLanding({
                 </div>
               )}
 
-              {selectedDateTime && (
-                <div className="flex items-center justify-between bg-blue-50/90 border border-blue-200/80 rounded-xl px-3 py-2 text-xs text-blue-900">
-                  <div className="flex items-center gap-1.5 font-medium truncate">
-                    <CalendarIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                    <span className="truncate">{selectedDateTime.dateFormatted}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowNextStepModal(true)}
-                    className="font-bold bg-white px-2 py-0.5 rounded-md border border-blue-200 text-blue-700 shrink-0 hover:bg-blue-50 transition cursor-pointer"
-                  >
-                    {selectedDateTime.timeSlot} hs (cambiar)
-                  </button>
-                </div>
-              )}
-
               <button
                 type="button"
                 onClick={handleProceedBooking}
                 className="w-full bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold py-3 px-4 rounded-xl shadow-md shadow-blue-600/25 flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
-                <span>
-                  {selectedDateTime
-                    ? "Completar mis datos para reservar"
-                    : "Elegir fecha y horario"}
-                </span>
+                <span>Elegir fecha y horario</span>
                 <ArrowRightIcon className="w-4 h-4" />
               </button>
             </div>
@@ -881,7 +735,7 @@ export function PublicLanding({
       </footer>
 
       {/* ========================================================
-          MODALES (EmployeeModal, DateTimePickerModal, CustomerBookingModal)
+          MODAL DE PROFESIONALES
          ======================================================== */}
       {/* Employee Selection Modal */}
       {showEmployeeModal && (
@@ -893,7 +747,6 @@ export function PublicLanding({
                 onClick={() => {
                   setSelectedEmployeeId("general");
                   setShowEmployeeModal(false);
-                  setShowNextStepModal(true);
                 }}
                 className="w-full text-left p-4 rounded-2xl border-2 border-slate-100 hover:border-blue-500 hover:bg-blue-50/50 transition cursor-pointer"
               >
@@ -906,13 +759,10 @@ export function PublicLanding({
                   onClick={() => {
                     setSelectedEmployeeId(emp.id);
                     setShowEmployeeModal(false);
-                    setShowNextStepModal(true);
                   }}
                   className="w-full text-left p-4 rounded-2xl border-2 border-slate-100 hover:border-blue-500 hover:bg-blue-50/50 transition cursor-pointer"
                 >
-                  <div className="font-bold text-slate-900">
-                    {emp.firstName} {emp.lastName}
-                  </div>
+                  <div className="font-bold text-slate-900">{emp.name}</div>
                   <div className="text-xs text-slate-500">{emp.role || "Especialista"}</div>
                 </button>
               ))}
@@ -926,36 +776,6 @@ export function PublicLanding({
           </div>
         </div>
       )}
-
-      {/* Modal de Selección de Fecha y Hora */}
-      <DateTimePickerModal
-        isOpen={showNextStepModal}
-        onClose={() => setShowNextStepModal(false)}
-        service={selectedService}
-        localId={(local as any).id || local.slug}
-        openHours={local.openHours}
-        onConfirm={(selection) => {
-          setSelectedDateTime(selection);
-          setShowNextStepModal(false);
-          setShowCustomerModal(true);
-        }}
-      />
-
-      {/* Modal de Formulario de Cliente y Pantalla de Éxito */}
-      <CustomerBookingModal
-        isOpen={showCustomerModal}
-        onSubmit={handleBookingSubmit}
-        onClose={() => setShowCustomerModal(false)}
-        service={selectedService}
-        selectedDateTime={selectedDateTime}
-        localInfo={local}
-        localId={(local as any).id || local.slug}
-        employeeId={selectedEmployeeId || "general"}
-        onBack={() => {
-          setShowCustomerModal(false);
-          setShowNextStepModal(true);
-        }}
-      />
     </div>
   );
 }
@@ -1175,19 +995,6 @@ function ArrowRightIcon({ className = "w-4 h-4" }: { className?: string }) {
         strokeLinejoin="round"
         strokeWidth={2}
         d="M14 5l7 7m0 0l-7 7m7-7H3"
-      />
-    </svg>
-  );
-}
-
-function CalendarIcon({ className = "w-4 h-4" }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
       />
     </svg>
   );

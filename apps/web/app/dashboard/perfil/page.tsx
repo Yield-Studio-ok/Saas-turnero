@@ -1,17 +1,18 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { useAuth } from "../../../lib/auth-context";
-import { apiFetch } from "../../../lib/api";
-import { Camera, Check, Shield, Sparkles, Palette, Crown, Lock } from "lucide-react";
+import { type ExtendedUser, useAuth } from "@/lib/auth-context";
+import { apiFetch } from "@/lib/api";
+import { Check, Shield, Sparkles, Palette, Crown, Lock } from "lucide-react";
 import { hasPlanAccess } from "@/lib/plan-utils";
 
-const avatarPresets = [
-  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80",
-  "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=256&q=80",
-  "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=256&q=80",
-  "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=256&q=80",
-];
+import { DEFAULT_BOOKING_THEME, type BookingTheme } from "@/lib/business-branding";
+import { AccountAvatar } from "@/components/profile/account-avatar";
+import {
+  BusinessMediaSlot,
+  businessMediaSrc,
+  type BusinessMedia,
+} from "@/components/profile/business-media-manager";
 
 const bannerPresets = [
   "https://images.unsplash.com/photo-1585747860715-2ba37e788b70?auto=format&fit=crop&w=1200&q=80",
@@ -29,42 +30,31 @@ const colorOptions = [
   { name: "Slate Dark", hex: "#0f172a", bgClass: "bg-slate-900" },
 ];
 
-function EmpleadoPerfil({ user }: { user: any }) {
-  const [nombre, setNombre] = useState(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("employee_profile_name") || user?.name || "Juan Pérez";
-    }
-    return user?.name || "Juan Pérez";
-  });
-
-  const [avatarUrl, setAvatarUrl] = useState(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("employee_profile_avatar") || avatarPresets[1];
-    }
-    return avatarPresets[1];
-  });
-
+function EmpleadoPerfil({ user, token }: { user: ExtendedUser; token: string }) {
+  const { updateAccountProfile } = useAuth();
+  const [nombre, setNombre] = useState(user.name || "");
   const [saving, setSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [formError, setFormError] = useState("");
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
     setSaving(true);
-    setTimeout(() => {
-      if (typeof window !== "undefined") {
-        localStorage.setItem("employee_profile_name", nombre);
-        localStorage.setItem("employee_profile_avatar", avatarUrl);
-        localStorage.setItem("user_profile_avatar", avatarUrl);
-        window.dispatchEvent(
-          new CustomEvent("profile:updated", {
-            detail: { avatarUrl, name: nombre },
-          }),
-        );
-      }
+    setFormError("");
+    setToastMessage(null);
+    try {
+      const profile = await apiFetch<ExtendedUser>("/me/profile", {
+        method: "PUT",
+        token,
+        body: JSON.stringify({ name: nombre.trim() }),
+      });
+      updateAccountProfile(user.uid, { name: profile.name });
+      setToastMessage("Perfil actualizado.");
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "No se pudo guardar el perfil.");
+    } finally {
       setSaving(false);
-      setToastMessage("Perfil de empleado actualizado exitosamente.");
-      setTimeout(() => setToastMessage(null), 3000);
-    }, 400);
+    }
   };
 
   return (
@@ -72,9 +62,7 @@ function EmpleadoPerfil({ user }: { user: any }) {
       <div className="flex items-center justify-between border-b pb-5 mb-6">
         <div>
           <h2 className="text-2xl font-bold text-gray-800">Mi Perfil</h2>
-          <p className="text-gray-500 text-sm mt-1">
-            Administra tu nombre público y foto de perfil visibles para los clientes al agendar.
-          </p>
+          <p className="text-gray-500 text-sm mt-1">Administra tu nombre y la foto de tu cuenta.</p>
         </div>
         <div className="flex items-center gap-1.5 px-3 py-1 bg-blue-50 text-blue-700 rounded-full border border-blue-200 text-xs font-semibold">
           <Shield className="w-3.5 h-3.5" />
@@ -90,62 +78,16 @@ function EmpleadoPerfil({ user }: { user: any }) {
       )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Avatar Section */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-3">
-            Foto / Avatar de Perfil
-          </label>
-          <div className="flex items-center gap-5">
-            <div className="relative group">
-              <img
-                src={avatarUrl}
-                alt="Avatar"
-                className="w-20 h-20 rounded-full object-cover border-2 border-blue-500 shadow-sm"
-              />
-              <div className="absolute inset-0 bg-black/30 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                <Camera className="w-5 h-5 text-white" />
-              </div>
-            </div>
-            <div className="flex-1 space-y-2">
-              <p className="text-xs text-gray-500">
-                Selecciona un avatar sugerido o ingresa una URL personalizada:
-              </p>
-              <div className="flex gap-2">
-                {avatarPresets.map((preset, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setAvatarUrl(preset)}
-                    className={`w-9 h-9 rounded-full overflow-hidden border-2 transition ${
-                      avatarUrl === preset
-                        ? "border-blue-600 scale-105"
-                        : "border-gray-200 opacity-70 hover:opacity-100"
-                    }`}
-                  >
-                    <img
-                      src={preset}
-                      alt={`Preset ${idx}`}
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-          <div className="mt-3">
-            <input
-              type="url"
-              placeholder="https://ejemplo.com/mi-foto.jpg"
-              value={avatarUrl}
-              onChange={(e) => setAvatarUrl(e.target.value)}
-              className="w-full border border-gray-300 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
-            />
-          </div>
-        </div>
+        <AccountAvatar />
+        {formError && (
+          <p role="alert" className="text-sm text-red-700">
+            {formError}
+          </p>
+        )}
 
         {/* Public Name */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Nombre Público</label>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
           <input
             type="text"
             required
@@ -154,9 +96,6 @@ function EmpleadoPerfil({ user }: { user: any }) {
             className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
             placeholder="Tu nombre completo"
           />
-          <p className="text-xs text-gray-400 mt-1">
-            Este nombre aparecerá en la grilla y en la confirmación de turnos para los clientes.
-          </p>
         </div>
 
         {/* Read-only Email */}
@@ -189,87 +128,95 @@ function EmpleadoPerfil({ user }: { user: any }) {
   );
 }
 
+interface ManagedBusinessProfile {
+  id: string;
+  name: string;
+  description?: string;
+  phone?: string;
+  address?: string;
+  openingTime?: string;
+  closingTime?: string;
+  plan: string;
+  bookingTheme?: Partial<BookingTheme>;
+  media: BusinessMedia[];
+}
+
 export default function PerfilLocalPage() {
   const { user, token } = useAuth();
-  const businessId = user?.tenantId || "busi_123456";
+  if (!user || !token) return null;
+  if (user.role === "employee") return <EmpleadoPerfil key={user.uid} user={user} token={token} />;
+  return <PerfilNegocio key={user.uid} user={user} token={token} />;
+}
 
+function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
+  const [business, setBusiness] = useState<ManagedBusinessProfile | null>(null);
   const [formData, setFormData] = useState({
-    nombre: "Barbería Vintage",
-    descripcion: "Especialistas en cortes clásicos y modernos.",
-    telefono: "+54 9 11 1234-5678",
-    direccion: "Av. Siempre Viva 123, CABA",
+    nombre: "",
+    descripcion: "",
+    telefono: "",
+    direccion: "",
     apertura: "09:00",
     cierre: "20:00",
   });
-
-  // TURN-125: Avatar personal del dueño sincronizado con Header
-  const [avatarUrl, setAvatarUrl] = useState(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("user_profile_avatar") || avatarPresets[0];
-    }
-    return avatarPresets[0];
-  });
-
-  // TURN-126: Personalización estética de página de reservas según plan
-  const [bookingTheme, setBookingTheme] = useState(() => {
-    if (typeof window !== "undefined") {
-      const saved =
-        localStorage.getItem(`turnero_booking_theme_${businessId}`) ||
-        localStorage.getItem("turnero_booking_theme_global");
-      if (saved) {
-        try {
-          return JSON.parse(saved);
-        } catch {}
-      }
-    }
-    return {
-      logoUrl:
-        "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?auto=format&fit=crop&w=200&q=80",
-      bannerUrl: bannerPresets[0],
-      slogan: "Cortes de alta precisión y estilo inigualable.",
-      primaryColor: "#2563eb",
-      themeMode: "light" as "light" | "dark",
-    };
-  });
-
+  const [bookingTheme, setBookingTheme] = useState(DEFAULT_BOOKING_THEME);
+  const [media, setMedia] = useState<BusinessMedia[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [formError, setFormError] = useState("");
 
-  const isEmployee = user?.role === "employee";
-  const canCustomizeAdvanced = hasPlanAccess(user?.plan, "pro", user?.role);
-
+  const businessId = business?.id;
+  const canCustomizeAdvanced = hasPlanAccess(business?.plan ?? user.plan, "pro", user.role);
   const directLink =
-    typeof window !== "undefined"
+    businessId && typeof window !== "undefined"
       ? `${window.location.origin}/book/${businessId}`
-      : `https://saas-turnero.com/book/${businessId}`;
+      : "";
   const webhookUrl = "https://api.saas-turnero.com/webhooks/reserve";
 
   useEffect(() => {
-    if (isEmployee) {
-      setLoading(false);
-      return;
-    }
-    if (token) {
-      apiFetch("/businesses/my-profile", { token })
-        .then((biz: any) => {
-          if (biz) {
-            setFormData((prev) => ({
-              ...prev,
-              nombre: biz.name || prev.nombre,
-              descripcion: biz.description || prev.descripcion,
-            }));
-          }
-        })
-        .catch(() => {})
-        .finally(() => setLoading(false));
-    } else {
-      setLoading(false);
-    }
-  }, [token, isEmployee]);
+    const controller = new AbortController();
+    apiFetch<ManagedBusinessProfile>("/businesses/my-profile", { token, signal: controller.signal })
+      .then((profile) => {
+        if (controller.signal.aborted) return;
+        setBusiness(profile);
+        setMedia(profile.media);
+        setBookingTheme({ ...DEFAULT_BOOKING_THEME, ...profile.bookingTheme });
+        setFormData({
+          nombre: profile.name,
+          descripcion: profile.description ?? "",
+          telefono: profile.phone ?? "",
+          direccion: profile.address ?? "",
+          apertura: profile.openingTime ?? "09:00",
+          cierre: profile.closingTime ?? "20:00",
+        });
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setFormError(error.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [token]);
 
-  if (isEmployee) {
-    return <EmpleadoPerfil user={user} />;
+  const logo = media.find((image) => image.kind === "LOGO");
+  const cover = media.find((image) => image.kind === "COVER");
+  const gallery = media
+    .filter((image) => image.kind === "GALLERY")
+    .sort((a, b) => a.position - b.position);
+  const nextGalleryPosition = [1, 2, 3, 4, 5, 6].find(
+    (position) => !gallery.some((image) => image.position === position),
+  );
+  const logoSrc = logo ? businessMediaSrc(logo) : bookingTheme.logoUrl;
+  const coverSrc = cover ? businessMediaSrc(cover) : bookingTheme.bannerUrl;
+
+  function updateMedia(kind: BusinessMedia["kind"], position: number, image?: BusinessMedia) {
+    setMedia((current) => {
+      const remaining = current.filter(
+        (entry) => entry.kind !== kind || entry.position !== position,
+      );
+      return image ? [...remaining, image] : remaining;
+    });
   }
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -277,43 +224,36 @@ export default function PerfilLocalPage() {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
     setSaving(true);
+    setFormError("");
+    setToastMessage(null);
     try {
-      if (token) {
-        await apiFetch("/businesses/my-profile", {
-          method: "PUT",
-          token,
-          body: JSON.stringify({
-            name: formData.nombre,
-            description: formData.descripcion,
-            phone: formData.telefono,
-            address: formData.direccion,
-            openingTime: formData.apertura,
-            closingTime: formData.cierre,
-          }),
-        }).catch(() => {});
-      }
-
-      // Sincronización de Avatar del dueño en Header (TURN-125)
-      if (typeof window !== "undefined") {
-        localStorage.setItem("user_profile_avatar", avatarUrl);
-        // Persistencia estética de reservas (TURN-126)
-        localStorage.setItem(`turnero_booking_theme_${businessId}`, JSON.stringify(bookingTheme));
-        localStorage.setItem("turnero_booking_theme_global", JSON.stringify(bookingTheme));
-
-        window.dispatchEvent(
-          new CustomEvent("profile:updated", {
-            detail: { avatarUrl, name: formData.nombre },
-          }),
-        );
-      }
-
-      setToastMessage("Perfil y estética de reservas actualizados exitosamente.");
-      setTimeout(() => setToastMessage(null), 3500);
-    } catch (err: any) {
-      alert("Error al actualizar perfil: " + (err?.message || "Ocurrió un error inesperado"));
+      await apiFetch("/businesses/my-profile", {
+        method: "PUT",
+        token,
+        body: JSON.stringify({
+          name: formData.nombre.trim(),
+          description: formData.descripcion,
+          phone: formData.telefono,
+          address: formData.direccion,
+          openingTime: formData.apertura || null,
+          closingTime: formData.cierre || null,
+          bookingTheme: {
+            logoUrl: bookingTheme.logoUrl || undefined,
+            bannerUrl: bookingTheme.bannerUrl || undefined,
+            ...(canCustomizeAdvanced && {
+              slogan: bookingTheme.slogan,
+              themeMode: bookingTheme.themeMode,
+              primaryColor: bookingTheme.primaryColor,
+            }),
+          },
+        }),
+      });
+      setToastMessage("Perfil y estética de reservas actualizados.");
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "No se pudo guardar el negocio.");
     } finally {
       setSaving(false);
     }
@@ -321,6 +261,17 @@ export default function PerfilLocalPage() {
 
   if (loading) {
     return <div className="p-8 text-gray-500">Cargando perfil del local...</div>;
+  }
+
+  if (!business) {
+    return (
+      <div className="max-w-4xl space-y-4">
+        <AccountAvatar />
+        <p role="alert" className="text-sm text-red-700">
+          {formError}
+        </p>
+      </div>
+    );
   }
 
   return (
@@ -347,57 +298,12 @@ export default function PerfilLocalPage() {
       )}
 
       <form className="space-y-8 text-gray-900" onSubmit={handleSubmit}>
-        {/* SECCIÓN TURN-125: Avatar de Perfil del Dueño */}
-        <div className="bg-slate-50/80 p-5 rounded-2xl border border-slate-200">
-          <h3 className="text-base font-semibold text-gray-800 mb-3 flex items-center gap-2">
-            <Camera className="w-4 h-4 text-blue-600" />
-            Foto / Avatar de tu Cuenta (Header Dashboard)
-          </h3>
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
-            <div className="relative group shrink-0">
-              <img
-                src={avatarUrl}
-                alt="Avatar de cuenta"
-                className="w-20 h-20 rounded-full object-cover border-2 border-blue-500 shadow-sm"
-              />
-              <div className="absolute inset-0 bg-black/30 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                <Camera className="w-5 h-5 text-white" />
-              </div>
-            </div>
-            <div className="flex-1 space-y-2 w-full">
-              <p className="text-xs text-gray-500">
-                Selecciona una foto sugerida o ingresa la URL de tu imagen:
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {avatarPresets.map((preset, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setAvatarUrl(preset)}
-                    className={`w-9 h-9 rounded-full overflow-hidden border-2 transition cursor-pointer ${
-                      avatarUrl === preset
-                        ? "border-blue-600 scale-105"
-                        : "border-gray-200 opacity-70 hover:opacity-100"
-                    }`}
-                  >
-                    <img
-                      src={preset}
-                      alt={`Preset ${idx}`}
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
-                ))}
-              </div>
-              <input
-                type="url"
-                placeholder="https://ejemplo.com/tu-foto.jpg"
-                value={avatarUrl}
-                onChange={(e) => setAvatarUrl(e.target.value)}
-                className="w-full border border-gray-300 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white transition"
-              />
-            </div>
-          </div>
-        </div>
+        <AccountAvatar />
+        {formError && (
+          <p role="alert" className="text-sm text-red-700">
+            {formError}
+          </p>
+        )}
 
         {/* INFORMACIÓN BÁSICA DEL LOCAL */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -524,8 +430,8 @@ export default function PerfilLocalPage() {
               </label>
               <div className="flex items-center gap-3">
                 <img
-                  src={bookingTheme.logoUrl}
-                  alt="Logo preview"
+                  src={logoSrc}
+                  alt="Logotipo del negocio"
                   className="w-12 h-12 rounded-xl object-cover border border-slate-300 shrink-0"
                 />
                 <input
@@ -533,9 +439,19 @@ export default function PerfilLocalPage() {
                   placeholder="https://ejemplo.com/logo.png"
                   value={bookingTheme.logoUrl}
                   onChange={(e) =>
-                    setBookingTheme((prev: any) => ({ ...prev, logoUrl: e.target.value }))
+                    setBookingTheme((prev) => ({ ...prev, logoUrl: e.target.value }))
                   }
                   className="w-full border border-gray-300 rounded-xl px-3.5 py-2 text-sm bg-white"
+                />
+              </div>
+              <div className="mt-3">
+                <BusinessMediaSlot
+                  kind="LOGO"
+                  position={1}
+                  label="Subir logotipo"
+                  media={logo}
+                  token={token}
+                  update={updateMedia}
                 />
               </div>
             </div>
@@ -550,7 +466,7 @@ export default function PerfilLocalPage() {
                   placeholder="https://ejemplo.com/banner.jpg"
                   value={bookingTheme.bannerUrl}
                   onChange={(e) =>
-                    setBookingTheme((prev: any) => ({ ...prev, bannerUrl: e.target.value }))
+                    setBookingTheme((prev) => ({ ...prev, bannerUrl: e.target.value }))
                   }
                   className="w-full border border-gray-300 rounded-xl px-3.5 py-2 text-sm bg-white"
                 />
@@ -559,9 +475,7 @@ export default function PerfilLocalPage() {
                     <button
                       key={idx}
                       type="button"
-                      onClick={() =>
-                        setBookingTheme((prev: any) => ({ ...prev, bannerUrl: preset }))
-                      }
+                      onClick={() => setBookingTheme((prev) => ({ ...prev, bannerUrl: preset }))}
                       className={`h-7 w-14 rounded-md overflow-hidden border-2 transition cursor-pointer ${
                         bookingTheme.bannerUrl === preset
                           ? "border-blue-600 scale-105"
@@ -576,9 +490,54 @@ export default function PerfilLocalPage() {
                     </button>
                   ))}
                 </div>
+                <BusinessMediaSlot
+                  kind="COVER"
+                  position={1}
+                  label="Subir portada"
+                  media={cover}
+                  token={token}
+                  update={updateMedia}
+                />
               </div>
             </div>
           </div>
+
+          <section className="overflow-hidden space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-5">
+            <h4 className="text-sm font-semibold text-gray-800">Galería del local</h4>
+            <p className="text-xs text-slate-600">
+              Subí hasta 6 fotos en JPEG, PNG o WebP de hasta 5 MB cada una. Las imágenes se
+              publican al guardarse.
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {gallery.map((image) => (
+                <div key={image.position} className="min-w-0 space-y-2 overflow-hidden">
+                  <img
+                    src={businessMediaSrc(image)}
+                    alt={`Foto ${image.position} de la galería`}
+                    className="aspect-video w-full rounded-xl object-cover"
+                  />
+                  <BusinessMediaSlot
+                    kind="GALLERY"
+                    position={image.position}
+                    label={`Reemplazar foto ${image.position} de la galería`}
+                    media={image}
+                    token={token}
+                    update={updateMedia}
+                  />
+                </div>
+              ))}
+            </div>
+            {nextGalleryPosition != null && (
+              <BusinessMediaSlot
+                key={nextGalleryPosition}
+                kind="GALLERY"
+                position={nextGalleryPosition}
+                label="Agregar foto a la galería"
+                token={token}
+                update={updateMedia}
+              />
+            )}
+          </section>
 
           {/* Opciones Avanzadas (Gated por Plan PRO/PREMIUM) */}
           <div
@@ -615,9 +574,7 @@ export default function PerfilLocalPage() {
                   type="text"
                   disabled={!canCustomizeAdvanced}
                   value={bookingTheme.slogan}
-                  onChange={(e) =>
-                    setBookingTheme((prev: any) => ({ ...prev, slogan: e.target.value }))
-                  }
+                  onChange={(e) => setBookingTheme((prev) => ({ ...prev, slogan: e.target.value }))}
                   placeholder="Ej: Cortes de alta precisión y estilo inigualable."
                   className="w-full border border-gray-300 rounded-xl px-3.5 py-2 text-sm bg-white disabled:bg-gray-100 disabled:cursor-not-allowed"
                 />
@@ -632,9 +589,7 @@ export default function PerfilLocalPage() {
                   <button
                     type="button"
                     disabled={!canCustomizeAdvanced}
-                    onClick={() =>
-                      setBookingTheme((prev: any) => ({ ...prev, themeMode: "light" }))
-                    }
+                    onClick={() => setBookingTheme((prev) => ({ ...prev, themeMode: "light" }))}
                     className={`flex-1 py-2 px-3 rounded-xl border text-xs font-medium transition flex items-center justify-center gap-2 cursor-pointer ${
                       bookingTheme.themeMode === "light"
                         ? "border-blue-600 bg-blue-50 text-blue-700 font-semibold"
@@ -646,7 +601,7 @@ export default function PerfilLocalPage() {
                   <button
                     type="button"
                     disabled={!canCustomizeAdvanced}
-                    onClick={() => setBookingTheme((prev: any) => ({ ...prev, themeMode: "dark" }))}
+                    onClick={() => setBookingTheme((prev) => ({ ...prev, themeMode: "dark" }))}
                     className={`flex-1 py-2 px-3 rounded-xl border text-xs font-medium transition flex items-center justify-center gap-2 cursor-pointer ${
                       bookingTheme.themeMode === "dark"
                         ? "border-blue-600 bg-slate-900 text-white font-semibold"
@@ -669,9 +624,7 @@ export default function PerfilLocalPage() {
                       key={c.hex}
                       type="button"
                       disabled={!canCustomizeAdvanced}
-                      onClick={() =>
-                        setBookingTheme((prev: any) => ({ ...prev, primaryColor: c.hex }))
-                      }
+                      onClick={() => setBookingTheme((prev) => ({ ...prev, primaryColor: c.hex }))}
                       className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition cursor-pointer ${
                         bookingTheme.primaryColor === c.hex
                           ? "border-gray-900 ring-2 ring-gray-900/10 bg-white shadow-xs"
@@ -689,7 +642,7 @@ export default function PerfilLocalPage() {
                       disabled={!canCustomizeAdvanced}
                       value={bookingTheme.primaryColor}
                       onChange={(e) =>
-                        setBookingTheme((prev: any) => ({ ...prev, primaryColor: e.target.value }))
+                        setBookingTheme((prev) => ({ ...prev, primaryColor: e.target.value }))
                       }
                       className="w-7 h-7 p-0 border border-gray-300 rounded cursor-pointer disabled:cursor-not-allowed"
                     />
@@ -713,16 +666,16 @@ export default function PerfilLocalPage() {
             >
               <div className="h-28 relative overflow-hidden bg-slate-800">
                 <img
-                  src={bookingTheme.bannerUrl}
-                  alt="Banner preview"
+                  src={coverSrc}
+                  alt="Portada del negocio"
                   className="w-full h-full object-cover opacity-85"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
               </div>
               <div className="p-4 pt-0 relative flex items-start gap-4">
                 <img
-                  src={bookingTheme.logoUrl}
-                  alt="Logo preview"
+                  src={logoSrc}
+                  alt="Logotipo del negocio"
                   className="w-16 h-16 rounded-2xl object-cover border-3 border-white shadow-md -mt-8 relative z-10 bg-white"
                 />
                 <div className="flex-1 pt-2">

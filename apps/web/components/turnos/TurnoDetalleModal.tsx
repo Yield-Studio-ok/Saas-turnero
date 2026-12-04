@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import AlertDialog from "@/components/ui/AlertDialog";
 import { Star } from "lucide-react";
+import { useAuth } from "@/lib/auth-context";
+import { calculateEndTime } from "@/lib/appointments-service";
 import { apiFetch } from "@/lib/api";
 
 export interface CustomerReputation {
@@ -27,6 +29,8 @@ export interface Turno {
   duracion: number;
   cliente: string | ClienteInfo;
   servicio: string;
+  redeemedRewardName?: string | null;
+  redeemedPoints?: number;
   precio?: number;
   estado?: "confirmado" | "pendiente" | "completado" | "cancelado";
   metodoPago?: string;
@@ -38,6 +42,7 @@ interface TurnoDetalleModalProps {
   turno: Turno | null;
   onClose: () => void;
   onCancelTurno?: (turnoId: number | string) => void | Promise<void>;
+  onRescheduled?: () => void;
   onCompleteTurno?: (
     turnoId: number | string,
     data: { paidAmount?: number; tip?: number },
@@ -72,7 +77,11 @@ export default function TurnoDetalleModal({
   onClose,
   onCancelTurno,
   onCompleteTurno,
+  onRescheduled,
 }: TurnoDetalleModalProps) {
+  const { token } = useAuth();
+  const [rescheduling, setRescheduling] = useState(false);
+  const [rescheduleError, setRescheduleError] = useState("");
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isCompleteOpen, setIsCompleteOpen] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
@@ -104,6 +113,7 @@ export default function TurnoDetalleModal({
   // Resetear estados y cargar reputación al cambiar de turno
   useEffect(() => {
     setIsConfirmOpen(false);
+    setRescheduleError("");
     setIsCancelling(false);
     setCustomerRating(5);
     setPunctuality("a_tiempo");
@@ -549,10 +559,68 @@ export default function TurnoDetalleModal({
             </div>
           </div>
 
+          {turno.redeemedRewardName && (
+            <p className="px-6 pb-3 text-sm font-semibold">
+              Beneficio reservado: {turno.redeemedRewardName} · {turno.redeemedPoints} puntos
+            </p>
+          )}
+          {onRescheduled && token && (estado === "confirmado" || estado === "pendiente") && (
+            <details className="px-6 pb-3 text-sm">
+              <summary className="cursor-pointer font-semibold">Reprogramar turno</summary>
+              <form
+                className="mt-2 flex flex-wrap items-end gap-2"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  const data = new FormData(event.currentTarget);
+                  const date = String(data.get("date"));
+                  const startTime = String(data.get("startTime"));
+                  setRescheduling(true);
+                  setRescheduleError("");
+                  try {
+                    await apiFetch(`/appointments/${encodeURIComponent(turno.id)}/reschedule`, {
+                      token,
+                      method: "PATCH",
+                      body: JSON.stringify({
+                        date,
+                        startTime,
+                        endTime: calculateEndTime(startTime, Math.round(turno.duracion * 60)),
+                      }),
+                    });
+                    onRescheduled();
+                    onClose();
+                  } catch (error) {
+                    setRescheduleError(
+                      error instanceof Error ? error.message : "No se pudo reprogramar.",
+                    );
+                  } finally {
+                    setRescheduling(false);
+                  }
+                }}
+              >
+                <label>
+                  Fecha
+                  <input name="date" className="block rounded border p-1" type="date" required />
+                </label>
+                <label>
+                  Hora
+                  <input
+                    name="startTime"
+                    className="block rounded border p-1"
+                    type="time"
+                    required
+                  />
+                </label>
+                <button disabled={rescheduling} className="rounded bg-blue-700 p-2 text-white">
+                  Guardar horario
+                </button>
+                {rescheduleError && <p role="alert">{rescheduleError}</p>}
+              </form>
+            </details>
+          )}
           {/* Footer con Acciones */}
           <div className="px-6 py-4 border-t border-gray-100 bg-gray-50 flex items-center justify-between gap-3">
             <div>
-              {onCancelTurno && estado !== "cancelado" ? (
+              {onCancelTurno && estado !== "cancelado" && estado !== "completado" ? (
                 <button
                   type="button"
                   onClick={() => setIsConfirmOpen(true)}

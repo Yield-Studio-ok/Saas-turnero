@@ -1,4 +1,10 @@
-import { Injectable, ForbiddenException, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  ForbiddenException,
+  NotFoundException,
+} from "@nestjs/common";
 import { CreateProductDto } from "./dto/create-product.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
 import { CreateProductSaleDto } from "./dto/create-sale.dto";
@@ -9,9 +15,13 @@ export class ProductsService {
   constructor(private readonly prisma: PrismaService) {}
 
   private async checkBusinessOwnership(userId: string, businessId: string) {
-    const business = await this.prisma.business.findUnique({ where: { id: businessId } });
+    if (!businessId) throw new BadRequestException("A business ID is required");
+    const business = await this.prisma.business.findUnique({
+      where: { id: businessId },
+      include: { owner: { select: { firebaseUid: true } } },
+    });
     if (!business) throw new NotFoundException("Business not found");
-    if (business.ownerId !== userId) {
+    if (business.ownerId !== userId && business.owner.firebaseUid !== userId) {
       throw new ForbiddenException("You do not have permission to manage this Business");
     }
   }
@@ -21,13 +31,16 @@ export class ProductsService {
     return this.prisma.product.create({ data: createProductDto });
   }
 
-  async findAllByBusiness(userId: string, businessId: string) {
+  async findAllByBusiness(userId: string, businessId: string, includeTrashed = false) {
     await this.checkBusinessOwnership(userId, businessId);
-    return this.prisma.product.findMany({ where: { businessId } });
+    return this.prisma.product.findMany({
+      where: { businessId, ...(includeTrashed ? {} : { deletedAt: null }) },
+    });
   }
 
   async findPublicByBusiness(businessId: string) {
-    return this.prisma.product.findMany({ where: { businessId } });
+    if (!businessId) throw new BadRequestException("A business ID is required");
+    return this.prisma.product.findMany({ where: { businessId, deletedAt: null } });
   }
 
   async findOne(userId: string, id: string) {
@@ -39,23 +52,39 @@ export class ProductsService {
 
   async update(userId: string, id: string, updateProductDto: UpdateProductDto) {
     const product = await this.findOne(userId, id);
+    if (product.deletedAt) throw new ConflictException("Product is in the trash");
     if (updateProductDto.businessId && updateProductDto.businessId !== product.businessId) {
       await this.checkBusinessOwnership(userId, updateProductDto.businessId);
     }
     return this.prisma.product.update({
-      where: { id },
+      where: { id, businessId: product.businessId, deletedAt: null },
       data: updateProductDto,
     });
   }
 
-  async remove(userId: string, id: string) {
-    await this.findOne(userId, id);
-    return this.prisma.product.delete({ where: { id } });
+  async setTrashed(userId: string, id: string, trashed: boolean) {
+    const product = await this.findOne(userId, id);
+    await this.prisma.product.updateMany({
+      where: { id, businessId: product.businessId, deletedAt: trashed ? null : { not: null } },
+      data: { deletedAt: trashed ? new Date() : null },
+    });
+  }
+
+  async remove(userId: string, id: string, fromTrash = false) {
+    const product = await this.findOne(userId, id);
+    if (!fromTrash) {
+      return this.prisma.product.delete({ where: { id, businessId: product.businessId } });
+    }
+    const result = await this.prisma.product.deleteMany({
+      where: { id, businessId: product.businessId, deletedAt: { not: null } },
+    });
+    if (!result.count) throw new ConflictException("Product is no longer in the trash");
+    return result;
   }
 
   async registerSale(createSaleDto: CreateProductSaleDto) {
     const product = await this.prisma.product.findUnique({
-      where: { id: createSaleDto.productId },
+      where: { id: createSaleDto.productId, deletedAt: null },
     });
 
     if (!product) {

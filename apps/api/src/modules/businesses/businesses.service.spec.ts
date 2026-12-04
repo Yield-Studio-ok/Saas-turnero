@@ -175,6 +175,39 @@ describe("BusinessesService & BusinessesController - Public Query", () => {
       expect(result.services).toHaveLength(2);
     });
 
+    it("keeps an empty managed catalog instead of returning legacy services", async () => {
+      mockPrisma.business.findUnique.mockResolvedValue({
+        services: [],
+        bookingTheme: { logoUrl: "https://example.com/old-logo.png", themeMode: "dark" },
+        media: [
+          { id: "managed-logo", kind: "LOGO", position: 1 },
+          { id: "managed-cover", kind: "COVER", position: 1 },
+          { id: "managed-photo", kind: "GALLERY", position: 1 },
+        ],
+      });
+
+      const result = await service.getPublicProfile("tenant-123");
+
+      expect(mockPrisma.business.findUnique).toHaveBeenCalledWith({
+        where: { id: "tenant-123" },
+        select: expect.objectContaining({
+          services: { where: { deletedAt: null } },
+          media: {
+            select: { id: true, kind: true, position: true },
+            orderBy: { position: "asc" },
+          },
+        }),
+      });
+      expect(mockServicesSubcollection.get).not.toHaveBeenCalled();
+      expect(result.services).toEqual([]);
+      expect(result.bookingTheme).toMatchObject({
+        logoUrl: "/business-media/public/managed-logo",
+        bannerUrl: "/business-media/public/managed-cover",
+        themeMode: "dark",
+      });
+      expect(result.imageUrls).toEqual(["/business-media/public/managed-photo"]);
+    });
+
     it("should fallback to Prisma if Firestore is not enabled", async () => {
       mockFirebase.isEnabled.mockReturnValue(false);
 
@@ -183,6 +216,7 @@ describe("BusinessesService & BusinessesController - Public Query", () => {
         name: "Salon Prisma",
         description: "Salon de prueba en Prisma",
         ownerId: "owner-1",
+        media: [{ id: "prisma-logo", kind: "LOGO", position: 1 }],
         services: [
           {
             id: "prisma-srv-1",
@@ -206,12 +240,13 @@ describe("BusinessesService & BusinessesController - Public Query", () => {
             { name: { contains: "business prisma 1", mode: "insensitive" } },
           ],
         },
-        include: {
-          services: true,
+        include: expect.objectContaining({
+          services: { where: { deletedAt: null } },
           employees: true,
-        },
+        }),
       });
       expect(result.id).toBe("business-prisma-1");
+      expect(result.logoUrl).toBe("/business-media/public/prisma-logo");
       expect(result.name).toBe("Salon Prisma");
       expect(result.services).toHaveLength(1);
       expect(result.services[0].name).toBe("Lavado");
