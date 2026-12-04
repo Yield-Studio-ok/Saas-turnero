@@ -40,7 +40,7 @@ export class ChatbotService {
     const appointments = isEmployee ? "Mis Turnos" : "Turnos";
     const sections = isEmployee
       ? "Inicio, Mis Turnos, Disponibilidad, Venta de Mostrador, Reseñas Mutuas y Mi Perfil"
-      : "Inicio, Turnos, Catálogo, Reseñas, Perfil del Local, Finanzas y Legal";
+      : "Inicio, Turnos, Catálogo, Reseñas, Perfil del Local, Equipo, Disponibilidad, Finanzas y Legal";
     const normalized = message
       .toLowerCase()
       .normalize("NFD")
@@ -58,7 +58,7 @@ export class ChatbotService {
       return {
         reply: isEmployee
           ? "Tenés razón, el menú de empleado no tiene una sección Empleados. Para consultar tus turnos entrá en Mis Turnos y para gestionar tus bloqueos usá Disponibilidad."
-          : "Tenés razón, el menú del local no tiene una sección Empleados. En Turnos podés consultar la agenda por profesional.",
+          : "La sección se llama Equipo. En Turnos podés consultar la agenda por profesional.",
       };
     }
 
@@ -103,7 +103,7 @@ export class ChatbotService {
         return {
           reply: isEmployee
             ? "En Disponibilidad podés consultar y gestionar tus bloqueos de agenda."
-            : "En Turnos podés consultar la agenda y los horarios de los turnos por profesional.",
+            : "En Disponibilidad podés configurar horarios y bloqueos por profesional.",
         };
       case "catalog":
         return {
@@ -115,7 +115,7 @@ export class ChatbotService {
         return {
           reply: isEmployee
             ? "Podés consultar tu agenda en Mis Turnos y gestionar tus bloqueos en Disponibilidad."
-            : "En Turnos podés consultar la agenda por profesional.",
+            : "En Equipo podés cargar y editar profesionales del local.",
         };
       case "reviews":
         return {
