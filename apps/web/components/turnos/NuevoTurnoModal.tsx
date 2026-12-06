@@ -12,9 +12,8 @@ import {
   FileText,
   CheckCircle2,
 } from "lucide-react";
-import { useAuth } from "@/lib/auth-context";
-import { apiFetch } from "@/lib/api";
-import { createAppointment, calculateEndTime } from "@/lib/appointments-service";
+import { ApiError, apiFetch } from "@/lib/api";
+import { createAppointment, formatDateToYYYYMMDD } from "@/lib/appointments-service";
 import { CustomSelect } from "@/components/ui/custom-select";
 
 interface ServiceOption {
@@ -24,139 +23,119 @@ interface ServiceOption {
   duration: number; // in minutes
 }
 
-const defaultServices: ServiceOption[] = [
-  { id: "srv_1", name: "Corte Clásico Masculino", price: 3500, duration: 30 },
-  { id: "srv_2", name: "Corte y Perfilado de Barba", price: 4800, duration: 45 },
-  { id: "srv_3", name: "Perfilado y Ritual de Barba", price: 2500, duration: 30 },
-  { id: "srv_4", name: "Corte Infantil", price: 3000, duration: 30 },
-  { id: "srv_5", name: "Coloración / Claritos", price: 7500, duration: 60 },
-];
+interface TimeSlot {
+  startTime: string;
+  endTime: string;
+}
 
 interface NuevoTurnoModalProps {
-  isOpen: boolean;
   onClose: () => void;
   onCreated: () => void;
   initialHour?: number;
   initialEmployeeId?: string;
+  initialDate: Date;
   employees: { id: string; nombre: string }[];
-  businessId?: string;
+  businessId: string;
+  token: string;
 }
 
 export function NuevoTurnoModal({
-  isOpen,
   onClose,
   onCreated,
   initialHour,
   initialEmployeeId,
+  initialDate,
   employees,
-  businessId = "demo-tenant",
+  businessId,
+  token,
 }: NuevoTurnoModalProps) {
-  const { user, token } = useAuth();
-  const [services, setServices] = useState<ServiceOption[]>(defaultServices);
-  const [employeeList, setEmployeeList] = useState<{ id: string; nombre: string }[]>(employees);
+  const [services, setServices] = useState<ServiceOption[]>([]);
+  const [loadingServices, setLoadingServices] = useState(true);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
-  const [selectedServiceId, setSelectedServiceId] = useState(defaultServices[0].id);
+  const [selectedServiceId, setSelectedServiceId] = useState("");
   const [selectedEmployeeId, setSelectedEmployeeId] = useState(
-    initialEmployeeId || employees[0]?.id || "emp1",
+    initialEmployeeId || employees[0]?.id || "",
   );
+  const [date, setDate] = useState(() => formatDateToYYYYMMDD(initialDate));
 
-  const todayStr = new Date().toISOString().split("T")[0];
-  const [date, setDate] = useState(todayStr);
-
-  const defaultStart = initialHour
-    ? `${Math.floor(initialHour).toString().padStart(2, "0")}:${Math.round((initialHour % 1) * 60)
-        .toString()
-        .padStart(2, "0")}`
-    : "10:00";
-
-  const [startTime, setStartTime] = useState(defaultStart);
+  const preferredStart =
+    initialHour === undefined
+      ? "10:00"
+      : `${Math.floor(initialHour).toString().padStart(2, "0")}:${Math.round((initialHour % 1) * 60)
+          .toString()
+          .padStart(2, "0")}`;
+  const [startTime, setStartTime] = useState(preferredStart);
+  const [availability, setAvailability] = useState<{
+    query: string;
+    slots: TimeSlot[];
+    error?: string;
+  }>();
+  const [availabilityVersion, setAvailabilityVersion] = useState(0);
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    const effectiveBiz = user?.tenantId || businessId;
-    if (!effectiveBiz || effectiveBiz === "demo-tenant") return;
-
-    let isMounted = true;
-    apiFetch<any[]>(`/services/public?businessId=${effectiveBiz}`)
+    const controller = new AbortController();
+    const query = new URLSearchParams({ businessId });
+    apiFetch<ServiceOption[]>(`/services/public?${query}`, { signal: controller.signal })
       .then((data) => {
-        if (!isMounted) return;
-        if (Array.isArray(data) && data.length > 0) {
-          const mapped: ServiceOption[] = data.map((s) => ({
-            id: s.id,
-            name: s.name,
-            price: Number(s.price),
-            duration: Number(s.duration) || 30,
-          }));
-          setServices(mapped);
-          setSelectedServiceId(mapped[0].id);
-        }
+        if (controller.signal.aborted) return;
+        setServices(data);
+        setSelectedServiceId(data[0]?.id ?? "");
       })
-      .catch((err) => {
-        console.warn("No se pudieron cargar los servicios dinámicos:", err);
+      .catch(() => {
+        if (!controller.signal.aborted) setErrorMsg("No pudimos cargar los servicios del negocio.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingServices(false);
       });
 
-    return () => {
-      isMounted = false;
-    };
-  }, [user?.tenantId, businessId, isOpen]);
+    return () => controller.abort();
+  }, [businessId]);
+
+  const currentService = services.find((service) => service.id === selectedServiceId);
+  const selectedEmployee = employees.find((employee) => employee.id === selectedEmployeeId);
+  const slotsQuery =
+    selectedEmployee && currentService && date
+      ? new URLSearchParams({
+          employeeId: selectedEmployee.id,
+          serviceId: currentService.id,
+          date,
+        }).toString()
+      : "";
+  const currentAvailability = availability?.query === slotsQuery ? availability : undefined;
+  const slots = currentAvailability?.slots ?? [];
+  const selectedSlot = slots.find((slot) => slot.startTime === startTime) ?? slots[0];
 
   useEffect(() => {
-    if (employees && employees.length > 0) {
-      setEmployeeList(employees);
-      return;
-    }
-    const effectiveBiz = user?.tenantId || businessId;
-    if (!effectiveBiz || effectiveBiz === "demo-tenant") return;
+    if (!slotsQuery) return;
 
-    let isMounted = true;
-    apiFetch<any[]>(`/employees?businessId=${effectiveBiz}`)
-      .then((data) => {
-        if (!isMounted) return;
-        if (Array.isArray(data) && data.length > 0) {
-          const mapped = data.map((e) => ({
-            id: e.id,
-            nombre: e.name || "Profesional",
-          }));
-          setEmployeeList(mapped);
-          if (!selectedEmployeeId || selectedEmployeeId === "emp1") {
-            setSelectedEmployeeId(mapped[0].id);
-          }
-        }
+    const controller = new AbortController();
+    apiFetch<TimeSlot[]>(`/appointments/available-slots?${slotsQuery}`, {
+      signal: controller.signal,
+    })
+      .then((slots) => {
+        if (!controller.signal.aborted) setAvailability({ query: slotsQuery, slots });
       })
-      .catch((err) => {
-        console.warn("No se pudieron cargar empleados en modal:", err);
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setAvailability({
+            query: slotsQuery,
+            slots: [],
+            error: "No pudimos cargar los horarios.",
+          });
+        }
       });
+    return () => controller.abort();
+  }, [slotsQuery, availabilityVersion]);
 
-    return () => {
-      isMounted = false;
-    };
-  }, [employees, user?.tenantId, businessId, isOpen]);
-
-  useEffect(() => {
-    if (initialHour) {
-      const hStr = `${Math.floor(initialHour).toString().padStart(2, "0")}:${Math.round(
-        (initialHour % 1) * 60,
-      )
-        .toString()
-        .padStart(2, "0")}`;
-      setStartTime(hStr);
-    }
-    if (initialEmployeeId) {
-      setSelectedEmployeeId(initialEmployeeId);
-    } else if (employeeList.length > 0 && (!selectedEmployeeId || selectedEmployeeId === "emp1")) {
-      setSelectedEmployeeId(employeeList[0].id);
-    }
-  }, [initialHour, initialEmployeeId, employeeList]);
-
-  if (!isOpen) return null;
-
-  const currentService =
-    services.find((s) => s.id === selectedServiceId) || services[0] || defaultServices[0];
-  const calculatedEnd = calculateEndTime(startTime, currentService.duration);
+  const reloadAvailability = () => {
+    setAvailability(undefined);
+    setAvailabilityVersion((version) => version + 1);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,23 +144,24 @@ export function NuevoTurnoModal({
       return;
     }
 
+    if (!currentService || !selectedEmployee || !selectedSlot) {
+      setErrorMsg("Seleccioná un horario disponible.");
+      return;
+    }
+
     setIsSubmitting(true);
     setErrorMsg(null);
 
     try {
-      const effectiveBusinessId = user?.tenantId || businessId || "demo-tenant";
-      const selectedEmp = employeeList.find((e) => e.id === selectedEmployeeId);
-
       await createAppointment(
-        effectiveBusinessId,
+        businessId,
         {
           serviceId: currentService.id,
           serviceName: currentService.name,
-          employeeId: selectedEmployeeId,
-          employeeName: selectedEmp?.nombre,
+          employeeId: selectedEmployee.id,
           date,
-          startTime,
-          endTime: calculatedEnd,
+          startTime: selectedSlot.startTime,
+          endTime: selectedSlot.endTime,
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim() || undefined,
           customerEmail: customerEmail.trim() || undefined,
@@ -190,18 +170,18 @@ export function NuevoTurnoModal({
           notes: notes.trim() || "Turno manual (Walk-in)",
           status: "confirmed",
         },
-        token || undefined,
+        token,
+        "staff",
       );
 
       onCreated();
-      onClose();
-      // Reset
-      setCustomerName("");
-      setCustomerPhone("");
-      setCustomerEmail("");
-      setNotes("");
-    } catch (err: any) {
-      setErrorMsg(err?.message || "Error al crear el turno");
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setErrorMsg("Ese horario ya no está disponible. Elegí otro horario.");
+        reloadAvailability();
+      } else {
+        setErrorMsg(error instanceof Error ? error.message : "Error al crear el turno");
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -290,6 +270,9 @@ export function NuevoTurnoModal({
               Servicio
             </label>
             <CustomSelect
+              aria-label="Servicio"
+              placeholder={loadingServices ? "Cargando servicios…" : "No hay servicios disponibles"}
+              disabled={services.length === 0}
               value={selectedServiceId}
               onChange={(val) => setSelectedServiceId(val as string)}
               options={services.map((s) => ({
@@ -306,16 +289,13 @@ export function NuevoTurnoModal({
               Profesional Asignado
             </label>
             <CustomSelect
+              aria-label="Profesional asignado"
               value={selectedEmployeeId}
-              onChange={(val) => setSelectedEmployeeId(val as string)}
-              options={
-                employeeList.length > 0
-                  ? employeeList.map((e) => ({
-                      value: e.id,
-                      label: e.nombre,
-                    }))
-                  : [{ value: "emp1", label: "General" }]
-              }
+              onChange={setSelectedEmployeeId}
+              options={employees.map((employee) => ({
+                value: employee.id,
+                label: employee.nombre,
+              }))}
             />
           </div>
 
@@ -336,11 +316,13 @@ export function NuevoTurnoModal({
               <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
                 <Clock className="w-3 h-3 text-slate-400" /> Inicio
               </label>
-              <input
-                type="time"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none font-bold"
+              <CustomSelect
+                aria-label="Inicio"
+                placeholder={slotsQuery && !currentAvailability ? "Cargando…" : "Sin horarios"}
+                disabled={slots.length === 0}
+                value={selectedSlot?.startTime ?? ""}
+                onChange={setStartTime}
+                options={slots.map((slot) => ({ value: slot.startTime, label: slot.startTime }))}
               />
             </div>
             <div>
@@ -348,27 +330,42 @@ export function NuevoTurnoModal({
                 <Clock className="w-3 h-3 text-slate-400" /> Fin
               </label>
               <div className="w-full px-2.5 py-2 text-xs bg-slate-100 border border-slate-200 rounded-xl text-slate-600 font-bold flex items-center justify-center">
-                {calculatedEnd}
+                {selectedSlot?.endTime ?? "—"}
               </div>
             </div>
           </div>
 
+          {currentAvailability?.error ? (
+            <p className="text-xs text-rose-700" role="status">
+              {currentAvailability.error}{" "}
+              <button type="button" onClick={reloadAvailability} className="underline">
+                Reintentar
+              </button>
+            </p>
+          ) : currentAvailability && slots.length === 0 ? (
+            <p className="text-xs text-slate-600" role="status">
+              No hay horarios disponibles para este profesional, servicio y fecha.
+            </p>
+          ) : null}
+
           {/* Price & Summary Box */}
-          <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 flex items-center justify-between">
-            <div>
-              <span className="text-xs font-semibold text-blue-900 block">
-                {currentService.name}
-              </span>
-              <span className="text-[11px] text-blue-700">
-                Duración: {currentService.duration} min | Horario: {startTime} a {calculatedEnd}
-              </span>
+          {currentService && (
+            <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 flex items-center justify-between">
+              <div>
+                <span className="text-xs font-semibold text-blue-900 block">
+                  {currentService.name}
+                </span>
+                <span className="text-[11px] text-blue-700">
+                  Duración: {currentService.duration} min
+                </span>
+              </div>
+              <div className="text-right">
+                <span className="text-sm font-extrabold text-blue-900">
+                  ${currentService.price.toLocaleString("es-AR")}
+                </span>
+              </div>
             </div>
-            <div className="text-right">
-              <span className="text-sm font-extrabold text-blue-900">
-                ${currentService.price.toLocaleString("es-AR")}
-              </span>
-            </div>
-          </div>
+          )}
 
           {/* Notes */}
           <div>
@@ -397,7 +394,7 @@ export function NuevoTurnoModal({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || !selectedSlot}
               className="px-5 py-2.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />

@@ -22,10 +22,18 @@ export class EmployeesController {
 
   @Get()
   @Public()
-  @ApiOperation({ summary: "Get all employees of a business" })
+  @ApiOperation({ summary: "Get public employees of a business" })
+  @ApiQuery({ name: "businessId", required: true, type: String })
+  findPublic(@Query("businessId") businessId: string) {
+    return this.employeesService.findPublicByBusiness(businessId);
+  }
+
+  @Get("manage")
+  @ApiOperation({ summary: "Get employees of a business you manage" })
   @ApiQuery({ name: "businessId", required: true, type: String })
   findAll(@Req() req: Request, @Query("businessId") businessId: string) {
-    return this.employeesService.findAllByBusiness("public", businessId);
+    const user = req.user as AuthUser;
+    return this.employeesService.findAllByBusiness(user.uid, businessId);
   }
 
   @Get(":id")
@@ -54,7 +62,8 @@ export class EmployeesController {
   }
   @Post(":id/shift")
   @ApiOperation({ summary: "Clock in or out for a shift" })
-  toggleShift(@Param("id") id: string) {
-    return this.employeesService.toggleShift(id);
+  toggleShift(@Req() req: Request, @Param("id") id: string) {
+    const user = req.user as AuthUser;
+    return this.employeesService.toggleShift(user.uid, id);
   }
 }

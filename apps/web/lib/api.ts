@@ -14,14 +14,12 @@ export async function apiFetch<T>(
   options: RequestInit & { token?: string } = {},
 ): Promise<T> {
   const { token, headers, ...rest } = options;
-  const res = await fetch(`${API_URL}${path}`, {
-    ...rest,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...headers,
-    },
-  });
+  const requestHeaders = new Headers(headers);
+  if (!(rest.body instanceof FormData) && !requestHeaders.has("Content-Type")) {
+    requestHeaders.set("Content-Type", "application/json");
+  }
+  if (token) requestHeaders.set("Authorization", `Bearer ${token}`);
+  const res = await fetch(`${API_URL}${path}`, { ...rest, headers: requestHeaders });
 
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
@@ -44,4 +42,8 @@ export async function apiFetch<T>(
 
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
+}
+
+export function businessImageUrl(path: string) {
+  return path.startsWith("/business-media/public/") ? `${API_URL}${path}` : path;
 }

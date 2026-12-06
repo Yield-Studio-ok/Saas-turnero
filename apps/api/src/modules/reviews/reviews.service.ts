@@ -1,30 +1,55 @@
-import { Injectable } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+} from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
 import { CreateReviewDto } from "./dto/create-review.dto";
 import { CreateCustomerRatingDto } from "./dto/create-customer-rating.dto";
+
+import type { AuthUser } from "../auth/auth.types";
+import { awardPoints } from "../rewards/rewards.service";
 
 @Injectable()
 export class ReviewsService {
   constructor(private prisma: PrismaService) {}
 
-  async create(createReviewDto: CreateReviewDto) {
-    const review = await this.prisma.review.create({
-      data: createReviewDto,
-    });
-
-    // Add loyalty points if userId is provided
-    if (createReviewDto.userId) {
-      await this.prisma.user.update({
-        where: { id: createReviewDto.userId },
-        data: {
-          loyaltyPoints: {
-            increment: 10, // Assigning 10 points per review
-          },
-        },
-      });
+  async create(dto: CreateReviewDto, user?: AuthUser) {
+    const { rating, comment, businessId, appointmentId } = dto;
+    if (!appointmentId) {
+      const review = await this.prisma.review.create({ data: { rating, comment, businessId } });
+      return { ...review, awardedPoints: 0 };
     }
-
-    return review;
+    if (!user?.uid || user.role !== "user")
+      throw new ForbiddenException("Ingresá con tu cuenta de cliente.");
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM appointments WHERE id = ${appointmentId} FOR UPDATE`;
+      const appointment = await tx.appointment.findFirst({
+        where: { id: appointmentId, businessId, customerAccountId: user.uid },
+        select: { status: true, review: { select: { id: true } } },
+      });
+      if (!appointment)
+        throw new ForbiddenException("El turno no pertenece a tu cuenta en este local.");
+      if (appointment.status !== "completed")
+        throw new BadRequestException("Solo podés reseñar turnos completados.");
+      if (appointment.review) throw new ConflictException("Este turno ya tiene una reseña.");
+      const author = await tx.user.findFirst({
+        where: { OR: [{ id: user.uid }, { firebaseUid: user.uid }] },
+        select: { id: true },
+      });
+      const review = await tx.review.create({
+        data: { businessId, appointmentId, rating, comment, userId: author?.id },
+      });
+      const awardedPoints = await awardPoints(
+        tx,
+        businessId,
+        user.uid,
+        appointmentId,
+        "reviewPoints",
+      );
+      return { ...review, awardedPoints };
+    });
   }
 
   async findAllByBusiness(businessId: string) {

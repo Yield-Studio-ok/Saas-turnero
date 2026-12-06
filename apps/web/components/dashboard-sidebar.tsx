@@ -14,6 +14,7 @@ import {
   Clock,
   ShoppingBag,
   User,
+  Users,
   X,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
@@ -21,8 +22,8 @@ import { useAuth } from "@/lib/auth-context";
 const navItems = [
   { name: "Inicio", href: "/dashboard", icon: Home },
   { name: "Turnos", href: "/dashboard/turnos", icon: CalendarDays },
-  { name: "Catalogo", href: "/dashboard/catalogo", icon: BookOpen },
-  { name: "Resenas", href: "/dashboard/reviews", icon: Star },
+  { name: "Catálogo", href: "/dashboard/catalogo", icon: BookOpen },
+  { name: "Reseñas", href: "/dashboard/reviews", icon: Star },
   { name: "Perfil del Local", href: "/dashboard/perfil", icon: Store },
 ];
 
@@ -36,7 +37,10 @@ const employeeNavItems = [
 ];
 
 const ownerItems = [
+  { name: "Equipo", href: "/dashboard/empleados", icon: Users },
+  { name: "Disponibilidad", href: "/dashboard/disponibilidad", icon: Clock },
   { name: "Finanzas", href: "/dashboard/finanzas", icon: TrendingUp },
+  { name: "Recompensas", href: "/dashboard/recompensas", icon: Star },
   { name: "Legal", href: "/dashboard/legal", icon: BookOpen },
 ];
 

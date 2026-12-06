@@ -52,7 +52,7 @@ async function main() {
   });
 
   // 3. Crear Empleados / Barberos
-  await prisma.user.upsert({
+  const juan = await prisma.user.upsert({
     where: { email: "juan@barberiapremium.com" },
     update: { role: "employee" },
     create: {
@@ -171,6 +171,8 @@ async function main() {
     },
   });
 
+  const businesses = [businessBasic, businessPro, businessPremium];
+
   // 5. Crear Servicios
   const servicesConfig = [
     {
@@ -278,13 +280,15 @@ async function main() {
   // 6. Crear Empleados
   const employees = [];
   for (const b of businesses) {
+    const barber = b.id === businessBasic.id ? { name: "Juan Barbero", email: juan.email } : null;
     const emp = await prisma.employee.upsert({
-      where: { id: `emp-${b.id}` },
-      update: {},
+      where: { id: `emp-${b.id}`, businessId: b.id },
+      update: barber ?? {},
       create: {
         id: `emp-${b.id}`,
         name: `Empleado ${b.name}`,
         businessId: b.id,
+        ...barber,
       },
     });
     employees.push(emp);
@@ -293,27 +297,28 @@ async function main() {
   // 7. Crear Horarios para Empleados
   for (const emp of employees) {
     for (let day = 1; day <= 5; day++) {
-      await prisma.schedule
-        .create({
-          data: {
-            employeeId: emp.id,
-            businessId: emp.businessId,
-            dayOfWeek: day,
-            startTime: "09:00",
-            endTime: "18:00",
-          },
-        })
-        .catch(() => {});
+      const data = {
+        employeeId: emp.id,
+        businessId: emp.businessId,
+        dayOfWeek: day,
+        startTime: "09:00",
+        endTime: "18:00",
+      };
+      const existing = await prisma.schedule.findFirst({ where: data });
+      if (!existing) await prisma.schedule.create({ data });
     }
   }
 
-  // 8. Limpiar y Crear Turnos de Demo
+  // 8. Crear Turnos de Demo
   const today = new Date().toISOString().split("T")[0];
-  await prisma.appointment.deleteMany();
 
   for (const b of businesses) {
-    await prisma.appointment.create({
-      data: {
+    const id = `demo-${b.id}-${today}`;
+    await prisma.appointment.upsert({
+      where: { id },
+      update: {},
+      create: {
+        id,
         date: today,
         startTime: "10:00",
         endTime: "10:30",

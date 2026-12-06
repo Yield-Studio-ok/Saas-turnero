@@ -60,6 +60,7 @@ export class FirebaseService implements OnModuleInit {
     return {
       uid: decoded.uid,
       email: decoded.email ?? "",
+      name: typeof decoded.name === "string" ? decoded.name : undefined,
       role: typeof customRole === "string" ? customRole : "user",
       tenantId: (decoded as { tenantId?: string }).tenantId,
     };

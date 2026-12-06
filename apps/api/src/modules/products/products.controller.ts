@@ -1,4 +1,15 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Req, Query } from "@nestjs/common";
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  Req,
+  Query,
+  HttpCode,
+} from "@nestjs/common";
 import { ProductsService } from "./products.service";
 import { CreateProductDto } from "./dto/create-product.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
@@ -49,9 +60,13 @@ export class ProductsController {
   @ApiBearerAuth()
   @ApiOperation({ summary: "Get all products of a business" })
   @ApiQuery({ name: "businessId", required: true, type: String })
-  findAll(@Req() req: Request, @Query("businessId") businessId: string) {
+  findAll(
+    @Req() req: Request,
+    @Query("businessId") businessId: string,
+    @Query("includeTrashed") includeTrashed?: string,
+  ) {
     const user = req.user as AuthUser;
-    return this.productsService.findAllByBusiness(user.uid, businessId);
+    return this.productsService.findAllByBusiness(user.uid, businessId, includeTrashed === "true");
   }
 
   @Get(":id")
@@ -70,11 +85,29 @@ export class ProductsController {
     return this.productsService.update(user.uid, id, updateProductDto);
   }
 
+  @Patch(":id/trash")
+  @HttpCode(204)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Move a product to the trash" })
+  archive(@Req() req: Request, @Param("id") id: string) {
+    const user = req.user as AuthUser;
+    return this.productsService.setTrashed(user.uid, id, true);
+  }
+
+  @Patch(":id/restore")
+  @HttpCode(204)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Restore a product from the trash" })
+  restore(@Req() req: Request, @Param("id") id: string) {
+    const user = req.user as AuthUser;
+    return this.productsService.setTrashed(user.uid, id, false);
+  }
+
   @Delete(":id")
   @ApiBearerAuth()
   @ApiOperation({ summary: "Delete a product" })
-  remove(@Req() req: Request, @Param("id") id: string) {
+  remove(@Req() req: Request, @Param("id") id: string, @Query("trashed") trashed?: string) {
     const user = req.user as AuthUser;
-    return this.productsService.remove(user.uid, id);
+    return this.productsService.remove(user.uid, id, trashed === "true");
   }
 }

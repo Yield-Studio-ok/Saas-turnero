@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { MessageSquare, Bot, Sparkles, X, Send, User } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
+import { apiFetch } from "@/lib/api";
 
 interface Message {
   role: "user" | "bot";
@@ -11,12 +12,26 @@ interface Message {
 }
 
 export default function Chatbot() {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
+  if (!user || !token) return null;
+
+  return (
+    <ChatbotSession
+      key={`${user.uid}:${user.role}:${user.tenantId ?? ""}`}
+      token={token}
+      isEmployee={user.role === "employee"}
+    />
+  );
+}
+
+function ChatbotSession({ token, isEmployee }: { token: string; isEmployee: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([
     {
       role: "bot",
-      text: "¡Hola! Soy tu asistente virtual. ¿En qué puedo ayudarte hoy? Puedes consultarme sobre turnos, servicios o disponibilidad.",
+      text: isEmployee
+        ? "¡Hola! Puedo ayudarte con Mis Turnos o Disponibilidad. ¿Qué querés consultar?"
+        : "¡Hola! Puedo ayudarte con Turnos o Catálogo. ¿Qué querés consultar?",
       time: "Ahora",
     },
   ]);
@@ -48,16 +63,11 @@ export default function Chatbot() {
     setLoading(true);
 
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
-      const res = await fetch(`${apiUrl}/chatbot/ask`, {
+      const data = await apiFetch<{ reply: string }>("/chatbot/ask", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: userMessage,
-          businessId: user?.tenantId,
-        }),
+        token,
+        body: JSON.stringify({ message: userMessage }),
       });
-      const data = await res.json();
       const botTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       setMessages((prev) => [
         ...prev,

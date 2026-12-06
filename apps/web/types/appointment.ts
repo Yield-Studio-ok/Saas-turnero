@@ -13,6 +13,8 @@ export interface Appointment {
   endTime: string; // Ej: "09:30", "15:00"
   duration: number; // Duración en minutos
   status: AppointmentStatus | string;
+  redeemedRewardName?: string | null;
+  redeemedPoints?: number;
   customerName: string;
   customerPhone?: string;
   customerEmail?: string;

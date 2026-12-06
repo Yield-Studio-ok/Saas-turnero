@@ -1,15 +1,17 @@
-import { Controller, Post, Body } from "@nestjs/common";
+import { Body, Controller, Post, Req, UnauthorizedException } from "@nestjs/common";
+import { ApiBearerAuth } from "@nestjs/swagger";
+import type { Request } from "express";
 import { ChatbotService } from "./chatbot.service";
 import { AskChatbotDto } from "./dto/ask-chatbot.dto";
-import { Public } from "../auth/public.decorator";
 
+@ApiBearerAuth()
 @Controller("chatbot")
 export class ChatbotController {
   constructor(private readonly chatbotService: ChatbotService) {}
 
-  @Public()
   @Post("ask")
-  async ask(@Body() dto: AskChatbotDto) {
-    return this.chatbotService.ask(dto.message, dto.businessId);
+  async ask(@Body() dto: AskChatbotDto, @Req() req: Request) {
+    if (!req.user) throw new UnauthorizedException();
+    return this.chatbotService.ask(dto.message, req.user);
   }
 }

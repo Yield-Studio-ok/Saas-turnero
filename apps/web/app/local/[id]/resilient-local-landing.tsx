@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { PublicLanding, type LocalInfo, type ServiceItem } from "@/components/public-landing";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, businessImageUrl } from "@/lib/api";
 
 interface ResilientLocalLandingProps {
   id: string;
@@ -78,6 +78,8 @@ export function ResilientLocalLanding({ id, initialProfile }: ResilientLocalLand
     );
   }
 
+  const logoUrl = profile.logoUrl || profile.avatarUrl;
+  const bannerUrl = profile.bannerUrl;
   const localInfo: LocalInfo = {
     name: profile.name,
     slug: profile.slug,
@@ -88,8 +90,9 @@ export function ResilientLocalLanding({ id, initialProfile }: ResilientLocalLand
     rating: profile.rating || 4.9,
     reviewCount: profile.reviewCount || 0,
     isOpen: profile.isOpen ?? true,
-    imageUrls: profile.imageUrls || profile.images,
-    avatarUrl: profile.avatarUrl || profile.logoUrl,
+    imageUrls: (profile.imageUrls || profile.images)?.map(businessImageUrl),
+    avatarUrl: logoUrl ? businessImageUrl(logoUrl) : undefined,
+    bannerUrl: bannerUrl ? businessImageUrl(bannerUrl) : undefined,
     id: profile.id,
   };
 

@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState } from "react";
 import type { Appointment, AppointmentStatus } from "../types/appointment";
-import { subscribeToDailyAppointments, formatDateToYYYYMMDD } from "../lib/appointments-service";
-import { apiFetch } from "../lib/api";
+import { AppointmentsService, formatDateToYYYYMMDD } from "../lib/appointments-service";
 
 export interface UseDailyAppointmentsOptions {
+  token?: string | null;
   employeeId?: string;
   status?: AppointmentStatus | string;
-  initialData?: Appointment[];
 }
 
 export interface UseDailyAppointmentsReturn {
@@ -16,123 +15,81 @@ export interface UseDailyAppointmentsReturn {
   loading: boolean;
   error: Error | null;
   dateKey: string;
+  refresh: () => void;
 }
 
-/**
- * Hook de React para escuchar en tiempo real los turnos del día para un local.
- *
- * @param localId Identificador del local (tenantId)
- * @param date Fecha para la que se consultan los turnos (Date o string YYYY-MM-DD). Por defecto hoy.
- * @param options Filtros opcionales por employeeId, status, o datos iniciales.
- *
- * @example
- * ```tsx
- * const { appointments, loading, error, dateKey } = useDailyAppointments(localId, selectedDate);
- * ```
- */
+type AppointmentResult = {
+  key: string;
+  token: string;
+  appointments: Appointment[];
+  error: Error | null;
+};
+
+const REFRESH_INTERVAL_MS = 30_000;
+
+/** Consulta los turnos del día dentro del alcance de la sesión autenticada. */
 export function useDailyAppointments(
   localId: string | null | undefined,
   date: string | Date = new Date(),
   options?: UseDailyAppointmentsOptions,
 ): UseDailyAppointmentsReturn {
-  const dateKey = useMemo(() => formatDateToYYYYMMDD(date), [date]);
-  const employeeId = options?.employeeId;
-  const status = options?.status;
-  const initialData = options?.initialData;
-
-  const [appointments, setAppointments] = useState<Appointment[]>(initialData ?? []);
-  const [loading, setLoading] = useState<boolean>(Boolean(localId));
-  const [error, setError] = useState<Error | null>(null);
+  const dateKey = formatDateToYYYYMMDD(date);
+  const { token, employeeId, status } = options ?? {};
+  const key = JSON.stringify([localId, dateKey, employeeId, status]);
+  const [result, setResult] = useState<AppointmentResult | null>(null);
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    if (!localId) {
-      setAppointments(initialData ?? []);
-      setLoading(false);
-      setError(null);
-      return;
+    if (!localId || !token) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+
+    async function load() {
+      if (!localId || !token) return;
+      try {
+        const appointments = await AppointmentsService.list(
+          localId,
+          token,
+          { date: dateKey, employeeId },
+          controller.signal,
+        );
+
+        if (controller.signal.aborted) return;
+        setResult({
+          key,
+          token,
+          appointments: status ? appointments.filter((a) => a.status === status) : appointments,
+          error: null,
+        });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setResult({
+          key,
+          token,
+          appointments: [],
+          error: error instanceof Error ? error : new Error(String(error)),
+        });
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(load, REFRESH_INTERVAL_MS);
+      }
     }
 
-    setLoading(true);
-    setError(null);
-    let isMounted = true;
-
-    // 1. Fetch appointments from Postgres API
-    apiFetch<any[]>(`/appointments?businessId=${localId}&date=${dateKey}`)
-      .then((apiData) => {
-        if (!isMounted || !Array.isArray(apiData) || apiData.length === 0) return;
-        const mappedFromApi: Appointment[] = apiData.map((a) => ({
-          id: a.id,
-          tenantId: a.businessId,
-          localId: a.businessId,
-          employeeId: a.employeeId,
-          serviceId: a.serviceId,
-          serviceName: a.service?.name || "Servicio",
-          employeeName: a.employee?.name || "Empleado",
-          date: a.date,
-          startTime: a.startTime,
-          endTime: a.endTime,
-          duration: a.service?.duration || 30,
-          status: a.status || "confirmed",
-          customerName: a.customerName || "Cliente",
-          customerPhone: a.customerPhone || "",
-          customerEmail: a.customerEmail || "",
-          price: a.service?.price || 0,
-          notes: a.notes || "",
-          createdAt: a.createdAt,
-          updatedAt: a.updatedAt,
-        }));
-
-        setAppointments((prev) => {
-          const existingIds = new Set(prev.map((p) => p.id));
-          const additions = mappedFromApi.filter((a) => !existingIds.has(a.id));
-          if (additions.length === 0) return prev;
-          let combined = [...prev, ...additions];
-          if (employeeId) combined = combined.filter((appt) => appt.employeeId === employeeId);
-          if (status) combined = combined.filter((appt) => appt.status === status);
-          combined.sort((a, b) => a.startTime.localeCompare(b.startTime));
-          return combined;
-        });
-      })
-      .catch((err) => {
-        console.warn("No se pudieron cargar turnos desde el API:", err);
-      });
-
-    // 2. Realtime listener on Firestore
-    const unsubscribe = subscribeToDailyAppointments(
-      localId,
-      dateKey,
-      (data) => {
-        if (!isMounted) return;
-        let filtered = data;
-        if (employeeId) {
-          filtered = filtered.filter((appt) => appt.employeeId === employeeId);
-        }
-        if (status) {
-          filtered = filtered.filter((appt) => appt.status === status);
-        }
-        setAppointments((prev) => {
-          const prevMap = new Map(prev.map((a) => [a.id, a]));
-          filtered.forEach((a) => prevMap.set(a.id, a));
-          const merged = Array.from(prevMap.values());
-          merged.sort((a, b) => a.startTime.localeCompare(b.startTime));
-          return merged;
-        });
-        setLoading(false);
-      },
-      (err) => {
-        if (!isMounted) return;
-        setError(err);
-        setLoading(false);
-      },
-    );
-
+    void load();
     return () => {
-      isMounted = false;
-      unsubscribe();
+      controller.abort();
+      clearTimeout(timer);
     };
-  }, [localId, dateKey, employeeId, status, initialData]);
+  }, [dateKey, employeeId, key, localId, revision, status, token]);
 
-  return { appointments, loading, error, dateKey };
+  const current = result?.key === key && result.token === token ? result : null;
+
+  return {
+    appointments: current?.appointments ?? [],
+    loading: Boolean(localId && token && !current),
+    error: current?.error ?? null,
+    dateKey,
+    refresh: () => setRevision((previous) => previous + 1),
+  };
 }
 
 export default useDailyAppointments;

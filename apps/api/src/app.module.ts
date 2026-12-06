@@ -16,6 +16,7 @@ import { ReviewsModule } from "./modules/reviews/reviews.module";
 import { ChatbotModule } from "./modules/chatbot/chatbot.module";
 import { WebhooksModule } from "./modules/webhooks/webhooks.module";
 import { AdminModule } from "./modules/admin/admin.module";
+import { BusinessMediaController } from "./modules/profile-media/business-media.controller";
 
 @Module({
   imports: [
@@ -40,7 +41,7 @@ import { AdminModule } from "./modules/admin/admin.module";
     WebhooksModule,
     AdminModule,
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, BusinessMediaController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

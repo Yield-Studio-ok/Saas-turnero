@@ -4,51 +4,76 @@ import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "../../lib/auth-context";
 
+function getCallbackPath(input: string | null) {
+  if (!input?.startsWith("/") || input.startsWith("//") || input.includes("\\")) {
+    return null;
+  }
+
+  try {
+    const base = "https://turnero.invalid";
+    const url = new URL(input, base);
+    return url.origin === base && !url.pathname.startsWith("//")
+      ? `${url.pathname}${url.search}${url.hash}`
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const router = useRouter();
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams.get("callbackUrl");
-  const { user, login } = useAuth();
+  const callbackUrl = getCallbackPath(searchParams.get("callbackUrl"));
+  const { user, login, loading } = useAuth();
 
   useEffect(() => {
-    if (user) {
+    if (user && !loading) {
       if (user.role === "superadmin") {
-        router.push(callbackUrl?.startsWith("/admin") ? callbackUrl : "/admin");
+        router.replace(callbackUrl?.startsWith("/admin") ? callbackUrl : "/admin");
       } else if (callbackUrl) {
-        router.push(callbackUrl);
+        router.replace(callbackUrl);
       } else if (user.role === "user") {
-        router.push("/explorar");
+        router.replace("/explorar");
       } else {
-        router.push("/dashboard");
+        router.replace("/dashboard");
       }
     }
-  }, [user, router, callbackUrl]);
+  }, [user, router, callbackUrl, loading]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError("");
 
     try {
       await login(email, password);
-    } catch (err: any) {
-      setError(err.message || "Error al iniciar sesion");
+    } catch {
+      setError("No pudimos iniciar sesión. Revisá tus credenciales y volvé a intentarlo.");
     }
   };
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-100 p-4">
       <div className="bg-white p-8 rounded-lg shadow-md w-full max-w-md">
-        <h1 className="text-2xl font-bold text-center mb-6 text-gray-800">Iniciar Sesion</h1>
+        <h1 className="text-2xl font-bold text-center mb-6 text-gray-800">Iniciar sesión</h1>
 
-        {error && <div className="bg-red-100 text-red-700 p-2 mb-4 rounded">{error}</div>}
+        {error && (
+          <div role="alert" className="bg-red-100 text-red-700 p-2 mb-4 rounded">
+            {error}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+            <label htmlFor="login-email" className="block text-sm font-medium text-gray-700 mb-1">
+              Email
+            </label>
             <input
+              id="login-email"
+              autoComplete="username"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -58,8 +83,15 @@ function LoginForm() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Contraseña</label>
+            <label
+              htmlFor="login-password"
+              className="block text-sm font-medium text-gray-700 mb-1"
+            >
+              Contraseña
+            </label>
             <input
+              id="login-password"
+              autoComplete="current-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -70,9 +102,10 @@ function LoginForm() {
 
           <button
             type="submit"
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-4 rounded-lg transition-colors mt-6"
+            disabled={loading}
+            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-4 rounded-lg transition-colors mt-6 disabled:opacity-50"
           >
-            Ingresar
+            {loading ? "Cargando…" : "Ingresar"}
           </button>
         </form>
       </div>

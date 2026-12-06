@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
 import {
   RotateCcw,
@@ -33,25 +33,81 @@ interface ProductoItem {
 
 interface PapeleraItem {
   id: string;
-  originalId: string;
   nombre: string;
   tipo: "servicio" | "producto";
   precio: number;
-  duracion?: number;
-  stock?: number;
   deletedAt: string;
 }
 
+interface CatalogEntry {
+  id: string;
+  name: string;
+  price: number;
+  deletedAt: string | null;
+}
+
+type ServiceEntry = CatalogEntry & { duration: number };
+type ProductEntry = CatalogEntry & { stock: number };
+
 export default function CatalogoPage() {
-  const { user, token } = useAuth();
-  const businessId = user?.tenantId;
+  const { user, token, loading } = useAuth();
 
+  if (loading) return null;
+  if (!user?.tenantId || !token) {
+    return <p role="alert">Inicia sesión en un negocio para consultar su catálogo.</p>;
+  }
+
+  return <Catalogo key={user.tenantId} businessId={user.tenantId} token={token} />;
+}
+
+function Catalogo({ businessId, token }: { businessId: string; token: string }) {
   const [activeTab, setActiveTab] = useState<"servicios" | "productos" | "papelera">("servicios");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [serviceEntries, setServiceEntries] = useState<ServiceEntry[] | null>(null);
+  const [productEntries, setProductEntries] = useState<ProductEntry[] | null>(null);
+  const [readErrors, setReadErrors] = useState({ servicios: false, productos: false });
+  const readRequest = useRef<AbortController | null>(null);
+  const writing = useRef(false);
 
-  const [servicios, setServicios] = useState<ServicioItem[]>([]);
-  const [productos, setProductos] = useState<ProductoItem[]>([]);
-  const [papelera, setPapelera] = useState<PapeleraItem[]>([]);
+  const servicios = (serviceEntries ?? [])
+    .filter((entry) => entry.deletedAt === null)
+    .map((entry) => ({
+      id: entry.id,
+      nombre: entry.name,
+      duracion: entry.duration,
+      precio: entry.price,
+    }));
+  const productos = (productEntries ?? [])
+    .filter((entry) => entry.deletedAt === null)
+    .map((entry) => ({
+      id: entry.id,
+      nombre: entry.name,
+      stock: entry.stock,
+      precio: entry.price,
+    }));
+  const papelera: PapeleraItem[] = [];
+  for (const entry of serviceEntries ?? []) {
+    if (entry.deletedAt) {
+      papelera.push({
+        id: entry.id,
+        nombre: entry.name,
+        tipo: "servicio",
+        precio: entry.price,
+        deletedAt: entry.deletedAt,
+      });
+    }
+  }
+  for (const entry of productEntries ?? []) {
+    if (entry.deletedAt) {
+      papelera.push({
+        id: entry.id,
+        nombre: entry.name,
+        tipo: "producto",
+        precio: entry.price,
+        deletedAt: entry.deletedAt,
+      });
+    }
+  }
 
   // Modales de creación/edición
   const [showServicioModal, setShowServicioModal] = useState(false);
@@ -69,57 +125,61 @@ export default function CatalogoPage() {
 
   const [itemToPermanentDelete, setItemToPermanentDelete] = useState<PapeleraItem | null>(null);
 
-  // Toast feedback
-  const [notification, setNotification] = useState<string | null>(null);
-  const triggerNotification = (msg: string) => {
-    setNotification(msg);
-    setTimeout(() => setNotification(null), 3000);
+  const [notification, setNotification] = useState<{ message: string; error?: boolean } | null>(
+    null,
+  );
+  const notificationTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const triggerNotification = (message: string, error = false) => {
+    clearTimeout(notificationTimer.current);
+    setNotification({ message, error });
+    notificationTimer.current = setTimeout(() => setNotification(null), error ? 6000 : 3000);
   };
 
   const loadData = useCallback(async () => {
-    if (!businessId) return;
+    readRequest.current?.abort();
+    const request = new AbortController();
+    readRequest.current = request;
     setLoading(true);
-    try {
-      const [servRes, prodRes] = await Promise.allSettled([
-        apiFetch<any[]>(`/services?businessId=${businessId}`, {
-          token: token || undefined,
-        }).catch(() => apiFetch<any[]>(`/services/public?businessId=${businessId}`)),
-        apiFetch<any[]>(`/products?businessId=${businessId}`, {
-          token: token || undefined,
-        }).catch(() => apiFetch<any[]>(`/products/public?businessId=${businessId}`)),
-      ]);
 
-      if (servRes.status === "fulfilled" && Array.isArray(servRes.value)) {
-        setServicios(
-          servRes.value.map((s) => ({
-            id: String(s.id),
-            nombre: s.name,
-            duracion: Number(s.duration) || 30,
-            precio: Number(s.price) || 0,
-          })),
-        );
-      }
+    const query = `businessId=${encodeURIComponent(businessId)}&includeTrashed=true`;
+    const options = { token, signal: request.signal, cache: "no-store" as const };
+    const [services, products] = await Promise.allSettled([
+      apiFetch<ServiceEntry[]>(`/services?${query}`, options),
+      apiFetch<ProductEntry[]>(`/products?${query}`, options),
+    ]);
 
-      if (prodRes.status === "fulfilled" && Array.isArray(prodRes.value)) {
-        setProductos(
-          prodRes.value.map((p) => ({
-            id: String(p.id),
-            nombre: p.name,
-            stock: Number(p.stock) || 0,
-            precio: Number(p.price) || 0,
-          })),
-        );
-      }
-    } catch (err) {
-      console.error("Error loading catalogo data:", err);
-    } finally {
-      setLoading(false);
-    }
+    if (request.signal.aborted) return;
+
+    const validServices = services.status === "fulfilled" && Array.isArray(services.value);
+    const validProducts = products.status === "fulfilled" && Array.isArray(products.value);
+    if (validServices) setServiceEntries(services.value);
+    if (validProducts) setProductEntries(products.value);
+    setReadErrors({ servicios: !validServices, productos: !validProducts });
+    setLoading(false);
   }, [businessId, token]);
 
   useEffect(() => {
-    loadData();
+    void loadData();
+    return () => {
+      readRequest.current?.abort();
+      clearTimeout(notificationTimer.current);
+    };
   }, [loadData]);
+
+  const runMutation = async (action: () => Promise<void>, errorMessage: string) => {
+    if (writing.current) return;
+    writing.current = true;
+    try {
+      await action();
+      await loadData();
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "";
+      triggerNotification(detail ? `${errorMessage} ${detail}` : errorMessage, true);
+    } finally {
+      writing.current = false;
+    }
+  };
 
   // --- SERVICIOS ---
   const handleOpenServicioModal = (servicio?: ServicioItem) => {
@@ -133,43 +193,24 @@ export default function CatalogoPage() {
     setShowServicioModal(true);
   };
 
-  const handleSaveServicio = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!businessId) {
-      triggerNotification("Error: No se encontró identificador de negocio.");
-      return;
-    }
-    try {
-      if (editingId) {
-        await apiFetch(`/services/${editingId}`, {
-          method: "PATCH",
-          token: token || undefined,
-          body: JSON.stringify({
-            name: servicioFormData.nombre,
-            duration: Number(servicioFormData.duracion),
-            price: Number(servicioFormData.precio),
-          }),
-        });
-        triggerNotification("Servicio actualizado con éxito.");
-      } else {
-        await apiFetch("/services", {
-          method: "POST",
-          token: token || undefined,
-          body: JSON.stringify({
-            name: servicioFormData.nombre,
-            duration: Number(servicioFormData.duracion),
-            price: Number(servicioFormData.precio),
-            businessId,
-          }),
-        });
-        triggerNotification("Nuevo servicio añadido al catálogo.");
-      }
+  const handleSaveServicio = (event: React.FormEvent) => {
+    event.preventDefault();
+    void runMutation(async () => {
+      await apiFetch(editingId ? `/services/${editingId}` : "/services", {
+        method: editingId ? "PATCH" : "POST",
+        token,
+        body: JSON.stringify({
+          name: servicioFormData.nombre,
+          duration: servicioFormData.duracion,
+          price: servicioFormData.precio,
+          ...(editingId ? {} : { businessId }),
+        }),
+      });
+      triggerNotification(
+        editingId ? "Servicio actualizado con éxito." : "Nuevo servicio añadido al catálogo.",
+      );
       setShowServicioModal(false);
-      await loadData();
-    } catch (err: any) {
-      console.error("Error saving servicio:", err);
-      triggerNotification(err.message || "Error al guardar el servicio.");
-    }
+    }, "No se pudo guardar el servicio.");
   };
 
   // --- PRODUCTOS ---
@@ -184,46 +225,26 @@ export default function CatalogoPage() {
     setShowProductoModal(true);
   };
 
-  const handleSaveProducto = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!businessId) {
-      triggerNotification("Error: No se encontró identificador de negocio.");
-      return;
-    }
-    try {
-      if (editingId) {
-        await apiFetch(`/products/${editingId}`, {
-          method: "PATCH",
-          token: token || undefined,
-          body: JSON.stringify({
-            name: productoFormData.nombre,
-            stock: Number(productoFormData.stock),
-            price: Number(productoFormData.precio),
-          }),
-        });
-        triggerNotification("Producto actualizado con éxito.");
-      } else {
-        await apiFetch("/products", {
-          method: "POST",
-          token: token || undefined,
-          body: JSON.stringify({
-            name: productoFormData.nombre,
-            stock: Number(productoFormData.stock),
-            price: Number(productoFormData.precio),
-            businessId,
-          }),
-        });
-        triggerNotification("Nuevo producto añadido al inventario.");
-      }
+  const handleSaveProducto = (event: React.FormEvent) => {
+    event.preventDefault();
+    void runMutation(async () => {
+      await apiFetch(editingId ? `/products/${editingId}` : "/products", {
+        method: editingId ? "PATCH" : "POST",
+        token,
+        body: JSON.stringify({
+          name: productoFormData.nombre,
+          stock: productoFormData.stock,
+          price: productoFormData.precio,
+          ...(editingId ? {} : { businessId }),
+        }),
+      });
+      triggerNotification(
+        editingId ? "Producto actualizado con éxito." : "Nuevo producto añadido al inventario.",
+      );
       setShowProductoModal(false);
-      await loadData();
-    } catch (err: any) {
-      console.error("Error saving producto:", err);
-      triggerNotification(err.message || "Error al guardar el producto.");
-    }
+    }, "No se pudo guardar el producto.");
   };
 
-  // --- SOFT DELETE INTERCEPTION ---
   const handleRequestSoftDelete = (id: string, tipo: "servicio" | "producto", nombre: string) => {
     setItemToDelete({ id, tipo, nombre });
   };
@@ -231,112 +252,56 @@ export default function CatalogoPage() {
   const handleConfirmSoftDelete = () => {
     if (!itemToDelete) return;
 
-    const nowStr = new Date().toLocaleString("es-AR", {
-      dateStyle: "short",
-      timeStyle: "short",
-    });
-
-    if (itemToDelete.tipo === "servicio") {
-      const serv = servicios.find((s) => s.id === itemToDelete.id);
-      if (serv) {
-        setServicios((prev) => prev.filter((s) => s.id !== itemToDelete.id));
-        setPapelera((prev) => [
-          ...prev,
-          {
-            id: `del-${Date.now()}`,
-            originalId: serv.id,
-            nombre: serv.nombre,
-            tipo: "servicio",
-            precio: serv.precio,
-            duracion: serv.duracion,
-            deletedAt: nowStr,
-          },
-        ]);
-      }
-    } else {
-      const prod = productos.find((p) => p.id === itemToDelete.id);
-      if (prod) {
-        setProductos((prev) => prev.filter((p) => p.id !== itemToDelete.id));
-        setPapelera((prev) => [
-          ...prev,
-          {
-            id: `del-${Date.now()}`,
-            originalId: prod.id,
-            nombre: prod.nombre,
-            tipo: "producto",
-            precio: prod.precio,
-            stock: prod.stock,
-            deletedAt: nowStr,
-          },
-        ]);
-      }
-    }
-
-    triggerNotification(`"${itemToDelete.nombre}" ha sido movido a la Papelera.`);
-    setItemToDelete(null);
+    const { id, nombre, tipo } = itemToDelete;
+    const resource = tipo === "servicio" ? "services" : "products";
+    void runMutation(async () => {
+      await apiFetch(`/${resource}/${id}/trash`, { method: "PATCH", token });
+      triggerNotification(`"${nombre}" se movió a la papelera.`);
+      setItemToDelete(null);
+    }, "No se pudo mover el elemento a la papelera.");
   };
 
-  // --- PAPELERA ACTIONS ---
-  const handleRestoreFromPapelera = (item: PapeleraItem) => {
-    setPapelera((prev) => prev.filter((p) => p.id !== item.id));
-
-    if (item.tipo === "servicio") {
-      setServicios((prev) => [
-        ...prev,
-        {
-          id: item.originalId,
-          nombre: item.nombre,
-          duracion: item.duracion || 30,
-          precio: item.precio,
-        },
-      ]);
-      triggerNotification(`Servicio "${item.nombre}" restaurado al catálogo.`);
-    } else {
-      setProductos((prev) => [
-        ...prev,
-        {
-          id: item.originalId,
-          nombre: item.nombre,
-          stock: item.stock || 0,
-          precio: item.precio,
-        },
-      ]);
-      triggerNotification(`Producto "${item.nombre}" restaurado al inventario.`);
-    }
+  const handleRestoreFromPapelera = ({ id, nombre, tipo }: PapeleraItem) => {
+    const resource = tipo === "servicio" ? "services" : "products";
+    void runMutation(async () => {
+      await apiFetch(`/${resource}/${id}/restore`, { method: "PATCH", token });
+      triggerNotification(`"${nombre}" se restauró.`);
+    }, "No se pudo restaurar el elemento.");
   };
 
-  const handleConfirmPermanentDelete = async () => {
+  const handleConfirmPermanentDelete = () => {
     if (!itemToPermanentDelete) return;
-    try {
-      if (itemToPermanentDelete.tipo === "servicio") {
-        await apiFetch(`/services/${itemToPermanentDelete.originalId}`, {
-          method: "DELETE",
-          token: token || undefined,
-        });
-      } else {
-        await apiFetch(`/products/${itemToPermanentDelete.originalId}`, {
-          method: "DELETE",
-          token: token || undefined,
-        });
-      }
-      setPapelera((prev) => prev.filter((p) => p.id !== itemToPermanentDelete.id));
-      triggerNotification(`"${itemToPermanentDelete.nombre}" eliminado definitivamente.`);
-      await loadData();
-    } catch (err: any) {
-      console.error("Error deleting item:", err);
-      triggerNotification(err.message || "Error al eliminar definitivamente.");
-    } finally {
+
+    const { id, nombre, tipo } = itemToPermanentDelete;
+    const resource = tipo === "servicio" ? "services" : "products";
+    void runMutation(async () => {
+      await apiFetch(`/${resource}/${id}?trashed=true`, { method: "DELETE", token });
+      triggerNotification(`"${nombre}" se eliminó definitivamente.`);
       setItemToPermanentDelete(null);
-    }
+    }, "No se pudo eliminar el elemento definitivamente.");
   };
+
+  const failedSections =
+    activeTab === "papelera"
+      ? (["servicios", "productos"] as const).filter((section) => readErrors[section])
+      : readErrors[activeTab]
+        ? [activeTab]
+        : [];
 
   return (
     <div className="space-y-6 max-w-6xl">
       {/* Toast Notification */}
       {notification && (
-        <div className="fixed top-6 right-6 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2 text-sm border border-slate-700 animate-in fade-in slide-in-from-top-4">
-          <Sparkles className="w-4 h-4 text-emerald-400" />
-          <span>{notification}</span>
+        <div
+          role={notification.error ? "alert" : "status"}
+          className="fixed top-6 right-6 z-[60] bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2 text-sm border border-slate-700 animate-in fade-in slide-in-from-top-4"
+        >
+          {notification.error ? (
+            <AlertCircle className="w-4 h-4 text-rose-400" />
+          ) : (
+            <Sparkles className="w-4 h-4 text-emerald-400" />
+          )}
+          <span>{notification.message}</span>
         </div>
       )}
 
@@ -412,16 +377,38 @@ export default function CatalogoPage() {
         </button>
       </div>
 
+      {failedSections.length > 0 && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+        >
+          <AlertCircle className="h-4 w-4" />
+          <p>
+            No se pudieron cargar{" "}
+            {activeTab === "papelera" ? "los elementos en papelera de " : "los "}
+            {failedSections.join(" y ")}.
+          </p>
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            disabled={loading}
+            className="font-semibold underline disabled:opacity-50"
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
+
       {/* Tab Contents */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         {activeTab === "servicios" && (
           <div>
-            {loading ? (
+            {loading && serviceEntries === null ? (
               <div className="p-12 text-center text-slate-400">
                 <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
                 <p className="text-sm">Cargando servicios...</p>
               </div>
-            ) : servicios.length === 0 ? (
+            ) : serviceEntries === null ? null : servicios.length === 0 ? (
               <div className="p-12 text-center text-slate-400">
                 <Scissors className="w-12 h-12 mx-auto stroke-1 text-slate-300 mb-3" />
                 <p className="font-medium text-slate-600">No hay servicios registrados</p>
@@ -495,12 +482,12 @@ export default function CatalogoPage() {
 
         {activeTab === "productos" && (
           <div>
-            {loading ? (
+            {loading && productEntries === null ? (
               <div className="p-12 text-center text-slate-400">
                 <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
                 <p className="text-sm">Cargando productos...</p>
               </div>
-            ) : productos.length === 0 ? (
+            ) : productEntries === null ? null : productos.length === 0 ? (
               <div className="p-12 text-center text-slate-400">
                 <Package className="w-12 h-12 mx-auto stroke-1 text-slate-300 mb-3" />
                 <p className="font-medium text-slate-600">No hay productos en inventario</p>
@@ -580,7 +567,11 @@ export default function CatalogoPage() {
         {/* Papelera de Reciclaje */}
         {activeTab === "papelera" && (
           <div>
-            {papelera.length === 0 ? (
+            {loading && (serviceEntries === null || productEntries === null) ? (
+              <p className="p-12 text-center text-sm text-slate-400">Cargando papelera...</p>
+            ) : papelera.length === 0 &&
+              (serviceEntries === null || productEntries === null) ? null : papelera.length ===
+              0 ? (
               <div className="p-12 text-center text-slate-400">
                 <Inbox className="w-12 h-12 mx-auto stroke-1 text-slate-300 mb-3" />
                 <p className="font-medium text-slate-600">La papelera está vacía</p>
@@ -621,7 +612,10 @@ export default function CatalogoPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
                     {papelera.map((item) => (
-                      <tr key={item.id} className="hover:bg-slate-50/60 transition">
+                      <tr
+                        key={`${item.tipo}-${item.id}`}
+                        className="hover:bg-slate-50/60 transition"
+                      >
                         <td className="px-6 py-4 whitespace-nowrap">
                           <span className="text-sm font-semibold text-slate-900 line-through text-slate-500">
                             {item.nombre}
@@ -643,7 +637,10 @@ export default function CatalogoPage() {
                           ${item.precio.toLocaleString()}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-400">
-                          {item.deletedAt}
+                          {new Date(item.deletedAt).toLocaleString("es-AR", {
+                            dateStyle: "short",
+                            timeStyle: "short",
+                          })}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-right text-sm">
                           <button

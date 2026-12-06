@@ -14,6 +14,7 @@ import { ApiTags, ApiBearerAuth, ApiOperation, ApiParam, ApiQuery } from "@nestj
 import { BusinessesService } from "./businesses.service";
 import { CreateBusinessDto } from "./dto/create-business.dto";
 import { UpdateBusinessDto } from "./dto/update-business.dto";
+import { UpdateMyBusinessProfileDto } from "./dto/update-my-business-profile.dto";
 import { Request } from "express";
 import { AuthUser } from "../auth/auth.types";
 import { Public } from "../auth/public.decorator";
@@ -87,14 +88,14 @@ export class BusinessesController {
   getMyAnalytics(@Req() req: Request) {
     const user = req.user as AuthUser;
     if (!user.tenantId) throw new BadRequestException("No tenant ID found for user");
-    return this.businessesService.getAnalytics(user.tenantId);
+    return this.businessesService.getAnalytics(user, user.tenantId);
   }
 
   @Get(":id/analytics")
   @ApiBearerAuth()
   @ApiOperation({ summary: "Get Business Analytics" })
-  getAnalytics(@Param("id") id: string) {
-    return this.businessesService.getAnalytics(id);
+  getAnalytics(@Req() req: Request, @Param("id") id: string) {
+    return this.businessesService.getAnalytics(req.user as AuthUser, id);
   }
 
   @Patch("my-plan")
@@ -130,18 +131,14 @@ export class BusinessesController {
   @ApiBearerAuth()
   @ApiOperation({ summary: "Get my business profile" })
   getMyProfile(@Req() req: Request) {
-    const user = req.user as AuthUser;
-    const targetId = user?.tenantId || user?.uid;
-    return this.businessesService.getMyProfile(targetId);
+    return this.businessesService.getMyProfile(req.user as AuthUser);
   }
 
   @Put("my-profile")
   @ApiBearerAuth()
   @ApiOperation({ summary: "Update my business profile" })
-  updateMyProfile(@Req() req: Request, @Body() dto: any) {
-    const user = req.user as AuthUser;
-    const targetId = user?.tenantId || user?.uid;
-    return this.businessesService.updateMyProfile(targetId, dto);
+  updateMyProfile(@Req() req: Request, @Body() dto: UpdateMyBusinessProfileDto) {
+    return this.businessesService.updateMyProfile(req.user as AuthUser, dto);
   }
 
   @Get(":id")

@@ -40,8 +40,20 @@ model Business {
   owner       User             @relation(fields: [ownerId], references: [id])
   plan        SubscriptionPlan @default(BASIC)
   imageUrls   String[]         @default([])
+  bookingTheme Json?           @map("booking_theme")
+  phone        String?
+  address      String?
+  openingTime  String?         @map("opening_time")
+  closingTime  String?         @map("closing_time")
   createdAt   DateTime         @default(now()) @map("created_at")
   updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  loyaltyActive Boolean @default(false)
+  visitPoints Int @default(0)
+  reviewPoints Int @default(0)
+  rewards Reward[]
+  rewardBalances RewardBalance[]
+  rewardMovements RewardMovement[]
 
   employees    Employee[]
   schedules    Schedule[]
@@ -52,6 +64,8 @@ model Business {
   appointments   Appointment[]
   employeeBlocks EmployeeBlock[]
   customerRatings CustomerRating[]
+
+  media BusinessMedia[]
 
   @@map("businesses")
 }
@@ -101,8 +115,10 @@ model Service {
   business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
   createdAt    DateTime      @default(now()) @map("created_at")
   updatedAt    DateTime      @updatedAt @map("updated_at")
+  deletedAt    DateTime?     @map("deleted_at")
   appointments Appointment[]
 
+  @@index([businessId, deletedAt])
   @@map("services")
 }
 
@@ -156,7 +172,9 @@ model Product {
   sales       ProductSale[]
   createdAt   DateTime      @default(now()) @map("created_at")
   updatedAt   DateTime      @updatedAt @map("updated_at")
+  deletedAt    DateTime?     @map("deleted_at")
 
+  @@index([businessId, deletedAt])
   @@map("products")
 }
 
@@ -188,6 +206,11 @@ model Appointment {
   customerEmail      String
   customerPhone      String?
   notes              String?
+  customerAccountId String?
+  redeemedRewardId String?
+  redeemedRewardName String?
+  redeemedPoints Int @default(0)
+  rewardMovements RewardMovement[]
   cancellationReason String?
   paidAmount         Float?
   tip                Float?
@@ -257,4 +280,69 @@ model CustomerRating {
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   @@map("customer_ratings")
+}
+
+model Reward {
+  id String @id @default(uuid())
+  businessId String
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name String
+  cost Int
+  active Boolean @default(true)
+
+  @@index([businessId, active])
+  @@map("rewards")
+}
+
+model RewardBalance {
+  businessId String
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  accountId String
+  points Int @default(0)
+
+  @@id([businessId, accountId])
+  @@map("reward_balances")
+}
+
+
+model AccountProfile {
+  uid         String  @id
+  name        String?
+  avatarUrl   String? @map("avatar_url")
+  avatarBytes Bytes?  @map("avatar_bytes")
+
+  @@map("account_profiles")
+}
+
+enum BusinessMediaKind {
+  LOGO
+  COVER
+  GALLERY
+}
+
+model BusinessMedia {
+  id         String            @id @default(uuid())
+  businessId String            @map("business_id")
+  business   Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  kind       BusinessMediaKind
+  position   Int
+  bytes      Bytes
+
+  @@unique([businessId, kind, position])
+  @@map("business_media")
+}
+
+model RewardMovement {
+  businessId String
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  accountId String
+  appointmentId String
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  kind String
+  points Int
+  createdAt DateTime @default(now())
+
+  @@id([appointmentId, kind])
+  @@index([businessId, accountId])
+  @@map("reward_movements")
 }

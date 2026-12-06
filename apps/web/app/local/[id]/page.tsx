@@ -24,7 +24,7 @@ async function fetchLocalProfile(id: string) {
   for (const rootUrl of urlsToTry) {
     try {
       const res = await fetch(`${rootUrl}/business/public/${id}`, {
-        next: { revalidate: 60 },
+        cache: "no-store",
       });
       if (res.ok) {
         return await res.json();

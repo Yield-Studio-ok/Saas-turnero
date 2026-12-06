@@ -1,181 +1,192 @@
-import { Injectable, ForbiddenException, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { bookingDayOfWeek, isTimeRange, TimeSlot } from "../../utils/availability.engine";
+import { lockEmployeeSchedule } from "../../utils/employee-schedule-lock";
+import { PrismaService } from "../../prisma/prisma.service";
+import type { AuthUser } from "../auth/auth.types";
 import { CreateScheduleDto } from "./dto/create-schedule.dto";
 import { UpdateScheduleDto } from "./dto/update-schedule.dto";
 import { CreateBlockDto } from "./dto/create-block.dto";
-import { PrismaService } from "../../prisma/prisma.service";
+import { ReplaceScheduleDto } from "./dto/replace-schedule.dto";
 
 @Injectable()
 export class SchedulesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async checkBusinessOwnership(userId: string, businessId: string) {
-    const business = await this.prisma.business.findUnique({ where: { id: businessId } });
-    if (!business) throw new NotFoundException("Business not found");
-    if (business.ownerId !== userId) {
-      throw new ForbiddenException("You do not have permission to manage this Business");
-    }
-  }
+  private async requireScope(user: AuthUser, businessId: string, employeeId?: string) {
+    if (!businessId) throw new BadRequestException("businessId is required");
 
-  async create(userId: string, createScheduleDto: CreateScheduleDto) {
-    await this.checkBusinessOwnership(userId, createScheduleDto.businessId);
-
-    // Check if employee exists and belongs to the same business
-    const employee = await this.prisma.employee.findUnique({
-      where: { id: createScheduleDto.employeeId },
-    });
-    if (!employee || employee.businessId !== createScheduleDto.businessId) {
-      throw new NotFoundException("Employee not found in this Business");
-    }
-
-    return this.prisma.schedule.create({ data: createScheduleDto });
-  }
-
-  async bulkCreate(userId: string, createScheduleDtos: CreateScheduleDto[]) {
-    if (createScheduleDtos.length === 0) return { count: 0 };
-
-    const businessId = createScheduleDtos[0].businessId;
-    await this.checkBusinessOwnership(userId, businessId);
-
-    // Verify all belong to same business
-    for (const dto of createScheduleDtos) {
-      if (dto.businessId !== businessId) {
-        throw new ForbiddenException(
-          "Bulk create requires all schedules to belong to the same business",
-        );
+    if (user.role === "employee" && user.tenantId === businessId && user.email) {
+      const employees = await this.prisma.employee.findMany({
+        where: {
+          id: user.employeeId,
+          businessId,
+          email: { equals: user.email, mode: "insensitive" },
+        },
+        select: { id: true },
+        take: 2,
+      });
+      if (employees.length === 1 && (!employeeId || employeeId === employees[0].id)) {
+        return { businessId, employeeId: employees[0].id };
       }
     }
 
-    return this.prisma.schedule.createMany({
-      data: createScheduleDtos,
+    if (user.role === "owner" || user.role === "superadmin") {
+      const business = await this.prisma.business.findFirst({
+        where: {
+          id: businessId,
+          ...(user.role === "owner" && {
+            OR: [{ ownerId: user.uid }, { owner: { firebaseUid: user.uid } }],
+          }),
+        },
+        select: { id: true },
+      });
+      if (business) return { businessId, employeeId };
+    }
+
+    throw new ForbiddenException("You do not have access to manage this schedule");
+  }
+
+  private validateTimeRange(range: TimeSlot) {
+    if (!isTimeRange(range)) {
+      throw new BadRequestException(
+        "Indicá una franja horaria válida. El fin debe ser posterior al inicio.",
+      );
+    }
+  }
+
+  async create(user: AuthUser, dto: CreateScheduleDto) {
+    const { businessId, employeeId } = dto;
+    await this.requireScope(user, businessId, employeeId);
+    this.validateTimeRange(dto);
+    return this.prisma.$transaction(async (tx) => {
+      await lockEmployeeSchedule(tx, businessId, employeeId);
+      return tx.schedule.create({ data: dto });
     });
   }
 
-  async findAllByBusiness(userId: string, businessId: string) {
-    await this.checkBusinessOwnership(userId, businessId);
-    return this.prisma.schedule.findMany({ where: { businessId } });
+  async bulkCreate(user: AuthUser, dtos: CreateScheduleDto[]) {
+    if (!dtos.length) return { count: 0 };
+    const businessId = dtos[0].businessId;
+    if (dtos.some((dto) => dto.businessId !== businessId)) {
+      throw new BadRequestException("All schedules must belong to the same business");
+    }
+    const employeeIds = [...new Set(dtos.map((dto) => dto.employeeId))].sort();
+    const scope = await this.requireScope(user, businessId);
+    if (scope.employeeId && employeeIds.some((id) => id !== scope.employeeId)) {
+      throw new ForbiddenException("You do not have access to manage this schedule");
+    }
+    dtos.forEach((dto) => this.validateTimeRange(dto));
+
+    return this.prisma.$transaction(async (tx) => {
+      for (const id of employeeIds) {
+        await lockEmployeeSchedule(tx, businessId, id);
+      }
+      return tx.schedule.createMany({ data: dtos });
+    });
   }
 
-  async findOne(userId: string, id: string) {
+  async replace(user: AuthUser, employeeId: string, { businessId, ranges }: ReplaceScheduleDto) {
+    await this.requireScope(user, businessId, employeeId);
+    ranges.forEach((range) => this.validateTimeRange(range));
+    return this.prisma.$transaction(async (tx) => {
+      await lockEmployeeSchedule(tx, businessId, employeeId);
+      await tx.schedule.deleteMany({ where: { businessId, employeeId } });
+      if (ranges.length) {
+        await tx.schedule.createMany({
+          data: ranges.map((range) => ({ ...range, businessId, employeeId })),
+        });
+      }
+      return tx.schedule.findMany({
+        where: { businessId, employeeId },
+        orderBy: [{ dayOfWeek: "asc" }, { startTime: "asc" }],
+      });
+    });
+  }
+
+  async findAllByBusiness(user: AuthUser, businessId: string, employeeId?: string) {
+    const scope = await this.requireScope(user, businessId, employeeId);
+    return this.prisma.schedule.findMany({
+      where: { ...scope, employee: { businessId } },
+      orderBy: [{ dayOfWeek: "asc" }, { startTime: "asc" }],
+    });
+  }
+
+  async findOne(user: AuthUser, id: string) {
     const schedule = await this.prisma.schedule.findUnique({ where: { id } });
     if (!schedule) throw new NotFoundException("Schedule not found");
-    await this.checkBusinessOwnership(userId, schedule.businessId);
+    await this.requireScope(user, schedule.businessId, schedule.employeeId);
     return schedule;
   }
 
-  async update(userId: string, id: string, updateScheduleDto: UpdateScheduleDto) {
-    const schedule = await this.findOne(userId, id); // validates ownership
-    if (updateScheduleDto.businessId && updateScheduleDto.businessId !== schedule.businessId) {
-      await this.checkBusinessOwnership(userId, updateScheduleDto.businessId);
-    }
-    return this.prisma.schedule.update({
-      where: { id },
-      data: updateScheduleDto,
+  async update(user: AuthUser, id: string, dto: UpdateScheduleDto) {
+    const schedule = await this.findOne(user, id);
+    const businessId = dto.businessId ?? schedule.businessId;
+    const employeeId = dto.employeeId ?? schedule.employeeId;
+    await this.requireScope(user, businessId, employeeId);
+    const locks = new Map([
+      [schedule.employeeId, schedule.businessId],
+      [employeeId, businessId],
+    ]);
+    return this.prisma.$transaction(async (tx) => {
+      for (const target of [...locks.keys()].sort()) {
+        await lockEmployeeSchedule(tx, locks.get(target)!, target);
+      }
+      const current = await tx.schedule.findUnique({
+        where: { id, businessId: schedule.businessId, employeeId: schedule.employeeId },
+      });
+      if (!current) throw new NotFoundException("Schedule not found");
+      this.validateTimeRange({
+        startTime: dto.startTime ?? current.startTime,
+        endTime: dto.endTime ?? current.endTime,
+      });
+      return tx.schedule.update({ where: { id }, data: { ...dto, businessId, employeeId } });
     });
   }
 
-  async remove(userId: string, id: string) {
-    await this.findOne(userId, id); // validates ownership
-    return this.prisma.schedule.delete({ where: { id } });
-  }
-
-  async createBlock(dto: CreateBlockDto) {
-    // 1. Resolve business
-    let biz = await this.prisma.business.findFirst({
-      where: { OR: [{ id: dto.businessId }, { name: dto.businessId }] },
-    });
-    if (!biz) {
-      biz = await this.prisma.business.findFirst();
-    }
-    if (!biz) {
-      throw new NotFoundException("Business not found");
-    }
-    const resolvedBusinessId = biz.id;
-
-    // 2. Resolve employee
-    let employee: any = null;
-    if (
-      dto.employeeId &&
-      dto.employeeId !== "emp1" &&
-      dto.employeeId !== "general" &&
-      !dto.employeeId.startsWith("emp_mock")
-    ) {
-      employee = await this.prisma.employee.findUnique({
-        where: { id: dto.employeeId },
-      });
-      if (employee && employee.businessId !== resolvedBusinessId) {
-        employee = null;
-      }
-    }
-
-    if (!employee) {
-      employee = await this.prisma.employee.findFirst({
-        where: { businessId: resolvedBusinessId },
-      });
-    }
-
-    if (!employee) {
-      employee = await this.prisma.employee.create({
-        data: {
-          name: "Personal General",
-          businessId: resolvedBusinessId,
-        },
-      });
-    }
-
-    const resolvedEmployeeId: string = employee.id;
-
-    return this.prisma.employeeBlock.create({
-      data: {
-        businessId: resolvedBusinessId,
-        employeeId: resolvedEmployeeId,
-        date: dto.date,
-        startTime: dto.startTime,
-        endTime: dto.endTime,
-        reason: dto.reason || "Bloqueo personal",
-      },
+  async remove(user: AuthUser, id: string) {
+    const { businessId, employeeId } = await this.findOne(user, id);
+    return this.prisma.$transaction(async (tx) => {
+      await lockEmployeeSchedule(tx, businessId, employeeId);
+      return tx.schedule.delete({ where: { id, businessId, employeeId } });
     });
   }
 
-  async getBlocks(employeeId?: string, businessId?: string, date?: string) {
-    let resolvedBizId = businessId;
-    if (businessId) {
-      const biz = await this.prisma.business.findFirst({
-        where: { OR: [{ id: businessId }, { name: businessId }] },
+  async createBlock(user: AuthUser, dto: CreateBlockDto) {
+    const { businessId, employeeId } = dto;
+    await this.requireScope(user, businessId, employeeId);
+    this.validateTimeRange(dto);
+    if (!Number.isFinite(bookingDayOfWeek(dto.date))) {
+      throw new BadRequestException("Indicá una fecha válida para el bloqueo.");
+    }
+    return this.prisma.$transaction(async (tx) => {
+      await lockEmployeeSchedule(tx, businessId, employeeId);
+      return tx.employeeBlock.create({
+        data: { ...dto, reason: dto.reason || "Bloqueo personal" },
       });
-      if (biz) {
-        resolvedBizId = biz.id;
-      }
-    }
+    });
+  }
 
-    let resolvedEmpId = employeeId;
-    if (employeeId) {
-      if (employeeId === "emp1" || employeeId === "general" || employeeId.startsWith("emp_mock")) {
-        const fallbackEmp = await this.prisma.employee.findFirst({
-          where: resolvedBizId ? { businessId: resolvedBizId } : undefined,
-        });
-        resolvedEmpId = fallbackEmp ? fallbackEmp.id : undefined;
-      } else {
-        const emp = await this.prisma.employee.findUnique({ where: { id: employeeId } });
-        if (!emp) {
-          resolvedEmpId = undefined;
-        }
-      }
-    }
-
-    const where: any = {};
-    if (resolvedEmpId) where.employeeId = resolvedEmpId;
-    if (resolvedBizId) where.businessId = resolvedBizId;
-    if (date) where.date = date;
-
+  async getBlocks(user: AuthUser, employeeId?: string, businessId?: string, date?: string) {
+    const scope = await this.requireScope(user, businessId ?? user.tenantId ?? "", employeeId);
     return this.prisma.employeeBlock.findMany({
-      where,
+      where: { ...scope, date, employee: { businessId: scope.businessId } },
       orderBy: [{ date: "asc" }, { startTime: "asc" }],
     });
   }
 
-  async deleteBlock(id: string) {
+  async deleteBlock(user: AuthUser, id: string) {
     const block = await this.prisma.employeeBlock.findUnique({ where: { id } });
     if (!block) throw new NotFoundException("Block not found");
-    return this.prisma.employeeBlock.delete({ where: { id } });
+    const { businessId, employeeId } = block;
+    await this.requireScope(user, businessId, employeeId);
+    return this.prisma.$transaction(async (tx) => {
+      await lockEmployeeSchedule(tx, businessId, employeeId);
+      return tx.employeeBlock.delete({ where: { id, businessId, employeeId } });
+    });
   }
 }

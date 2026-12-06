@@ -1,4 +1,4 @@
-﻿import { IsInt, IsOptional, IsString, IsUUID, Max, Min } from "class-validator";
+import { IsInt, IsOptional, IsString, IsNotEmpty, Max, Min } from "class-validator";
 
 export class CreateReviewDto {
   @IsInt()
@@ -10,14 +10,12 @@ export class CreateReviewDto {
   @IsString()
   comment?: string;
 
-  @IsUUID()
+  @IsString()
+  @IsNotEmpty()
   businessId: string;
 
   @IsOptional()
-  @IsUUID()
+  @IsString()
+  @IsNotEmpty()
   appointmentId?: string;
-
-  @IsOptional()
-  @IsUUID()
-  userId?: string;
 }

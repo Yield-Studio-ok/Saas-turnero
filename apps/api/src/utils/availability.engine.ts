@@ -1,11 +1,15 @@
 export interface TimeSlot {
-  startTime: string; // "HH:mm"
-  endTime: string; // "HH:mm"
+  startTime: string;
+  endTime: string;
 }
 
+type MinuteRange = { start: number; end: number };
+
 export function timeToMinutes(time: string): number {
-  const [hours, minutes] = time.split(":");
-  return parseInt(hours, 10) * 60 + parseInt(minutes, 10);
+  if (time === "24:00") return 24 * 60;
+  if (!/^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(time)) return NaN;
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours * 60 + minutes;
 }
 
 export function minutesToTime(minutes: number): string {
@@ -14,61 +18,109 @@ export function minutesToTime(minutes: number): string {
   return `${hours.toString().padStart(2, "0")}:${mins.toString().padStart(2, "0")}`;
 }
 
-export interface AvailabilityEngineOptions {
+export function bookingDayOfWeek(date: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return NaN;
+  const day = new Date(date + "T00:00:00Z");
+  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== date) return NaN;
+  return day.getUTCDay();
+}
+
+function toMinuteRange(slot: TimeSlot): MinuteRange {
+  return { start: timeToMinutes(slot.startTime), end: timeToMinutes(slot.endTime) };
+}
+
+export function isTimeRange(slot: TimeSlot): boolean {
+  const { start, end } = toMinuteRange(slot);
+  return slot.startTime.length === 5 && slot.endTime.length === 5 && start < end;
+}
+
+function mergeRanges(slots: TimeSlot[]): MinuteRange[] {
+  const sorted = slots
+    .map(toMinuteRange)
+    .filter(({ start, end }) => start < end)
+    .sort((a, b) => a.start - b.start);
+  const merged: MinuteRange[] = [];
+  for (const range of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && last.end >= range.start) {
+      last.end = Math.max(last.end, range.end);
+    } else {
+      merged.push(range);
+    }
+  }
+  return merged;
+}
+
+interface Availability {
   workingHours: TimeSlot[];
   appointments: TimeSlot[];
+  blocks?: TimeSlot[];
+}
+
+export function getFreeRanges({
+  workingHours,
+  appointments,
+  blocks = [],
+}: Availability): TimeSlot[] {
+  let freeRanges = mergeRanges(workingHours);
+  const busyRanges = mergeRanges([
+    ...appointments,
+    ...blocks.map((block) =>
+      block.startTime === "00:00" && block.endTime === "23:59"
+        ? { startTime: "00:00", endTime: "24:00" }
+        : block,
+    ),
+  ]);
+
+  for (const busy of busyRanges) {
+    freeRanges = freeRanges.flatMap((free) => {
+      if (busy.end <= free.start || busy.start >= free.end) return [free];
+      return [
+        { start: free.start, end: Math.min(free.end, busy.start) },
+        { start: Math.max(free.start, busy.end), end: free.end },
+      ].filter(({ start, end }) => start < end);
+    });
+  }
+  return freeRanges.map(({ start, end }) => ({
+    startTime: minutesToTime(start),
+    endTime: minutesToTime(end),
+  }));
+}
+
+export function canBookTimeSlot(slot: TimeSlot, availability: Availability): boolean {
+  if (!isTimeRange(slot)) return false;
+  return getFreeRanges(availability).some(
+    (free) => free.startTime <= slot.startTime && slot.endTime <= free.endTime,
+  );
+}
+
+interface AvailabilityEngineOptions extends Availability {
   serviceDuration: number;
   slotInterval?: number;
 }
 
 export function calculateAvailableSlots({
-  workingHours,
-  appointments,
   serviceDuration,
-  slotInterval,
+  slotInterval = serviceDuration,
+  ...availability
 }: AvailabilityEngineOptions): TimeSlot[] {
-  const interval = slotInterval ?? serviceDuration;
-
-  let freeBlocks = workingHours.map((wh) => ({
-    start: timeToMinutes(wh.startTime),
-    end: timeToMinutes(wh.endTime),
-  }));
-
-  const bookedBlocks = appointments.map((app) => ({
-    start: timeToMinutes(app.startTime),
-    end: timeToMinutes(app.endTime),
-  }));
-
-  for (const booked of bookedBlocks) {
-    const newFreeBlocks: { start: number; end: number }[] = [];
-
-    for (const free of freeBlocks) {
-      if (booked.end <= free.start || booked.start >= free.end) {
-        newFreeBlocks.push(free);
-      } else {
-        if (booked.start > free.start) {
-          newFreeBlocks.push({ start: free.start, end: booked.start });
-        }
-        if (booked.end < free.end) {
-          newFreeBlocks.push({ start: booked.end, end: free.end });
-        }
-      }
-    }
-    freeBlocks = newFreeBlocks;
-  }
+  if (
+    !Number.isInteger(serviceDuration) ||
+    serviceDuration <= 0 ||
+    !Number.isInteger(slotInterval) ||
+    slotInterval <= 0
+  )
+    return [];
 
   const availableSlots: TimeSlot[] = [];
-
-  for (const block of freeBlocks) {
-    let currentStart = block.start;
-    while (currentStart + serviceDuration <= block.end) {
+  for (const free of getFreeRanges(availability)) {
+    const { start, end } = toMinuteRange(free);
+    for (let slotStart = start; slotStart + serviceDuration <= end; slotStart += slotInterval) {
       availableSlots.push({
-        startTime: minutesToTime(currentStart),
-        endTime: minutesToTime(currentStart + serviceDuration),
+        startTime: minutesToTime(slotStart),
+        endTime: minutesToTime(slotStart + serviceDuration),
       });
-      currentStart += interval;
     }
   }
-
   return availableSlots;
 }

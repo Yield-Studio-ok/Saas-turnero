@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import TurnoDetalleModal, { Turno } from "@/components/turnos/TurnoDetalleModal";
 import { TurnoTimelineGrid } from "@/components/turnos/TurnoTimelineGrid";
 import { NuevoTurnoModal } from "@/components/turnos/NuevoTurnoModal";
@@ -8,10 +8,9 @@ import { CustomSelect } from "@/components/ui/custom-select";
 import { UserCheck, Plus } from "lucide-react";
 
 import { useDailyAppointments } from "@/hooks/useDailyAppointments";
-import { cancelAppointment, AppointmentsService } from "@/lib/appointments-service";
+import { AppointmentsService } from "@/lib/appointments-service";
 import { Appointment } from "@/types/appointment";
 import { useAuth } from "@/lib/auth-context";
-import { apiFetch } from "@/lib/api";
 
 const mapAppointmentToTurno = (appt: Appointment): Turno => {
   const [hours, minutes] = appt.startTime.split(":").map(Number);
@@ -20,6 +19,8 @@ const mapAppointmentToTurno = (appt: Appointment): Turno => {
 
   return {
     id: appt.id,
+    redeemedRewardName: appt.redeemedRewardName,
+    redeemedPoints: appt.redeemedPoints,
     empleadoId: appt.employeeId,
     empleadoNombre: appt.employeeName || "Empleado",
     horaInicio,
@@ -46,74 +47,76 @@ const mapAppointmentToTurno = (appt: Appointment): Turno => {
 };
 
 export default function TurnosPage() {
-  const { user } = useAuth();
-  const tenantId = user?.tenantId || "demo-tenant";
-
-  const [empleados, setEmpleados] = useState<{ id: string; nombre: string }[]>([
-    { id: "emp1", nombre: "General" },
-  ]);
-
-  useEffect(() => {
-    if (!tenantId || tenantId === "demo-tenant") return;
-    let isMounted = true;
-    apiFetch<any[]>(`/employees?businessId=${tenantId}`)
-      .then((data) => {
-        if (!isMounted) return;
-        if (Array.isArray(data) && data.length > 0) {
-          setEmpleados(
-            data.map((e) => ({
-              id: e.id,
-              nombre: e.name || "Empleado",
-            })),
-          );
-        }
-      })
-      .catch((err) => {
-        console.warn("No se pudieron cargar los empleados dinámicos:", err);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [tenantId]);
-
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
-  const [viewMode, setViewMode] = useState<"day" | "week">("day");
-
-  const { appointments } = useDailyAppointments(tenantId, selectedDate);
-
-  const [selectedTurno, setSelectedTurno] = useState<Turno | null>(null);
-  const [selectedEmployeeFilter, setSelectedEmployeeFilter] = useState<string>("all");
-  const [isNewTurnoModalOpen, setIsNewTurnoModalOpen] = useState(false);
-  const [selectedSlotHour, setSelectedSlotHour] = useState<number | undefined>(undefined);
-  const [selectedSlotEmployeeId, setSelectedSlotEmployeeId] = useState<string | undefined>(
-    undefined,
-  );
-
+  const { user, token, loading: authLoading } = useAuth();
+  const tenantId = user?.tenantId;
   const isEmployee = user?.role === "employee";
   const isOwner = user?.role === "owner" || user?.role === "superadmin";
 
-  const filteredEmpleados = empleados.filter((e, idx) => {
-    if (isEmployee || !isOwner) {
-      // Para el rol employee, restringir únicamente a su agenda personal o primer empleado
-      return e.id === user?.uid || idx === 0;
-    }
-    if (selectedEmployeeFilter !== "all") {
-      return e.id === selectedEmployeeFilter;
-    }
-    return true;
-  });
+  const [staffResult, setStaffResult] = useState<{
+    businessId: string;
+    token: string;
+    employees: { id: string; nombre: string }[];
+    error?: string;
+  } | null>(null);
 
-  const turnos: Turno[] = appointments.map(mapAppointmentToTurno);
+  useEffect(() => {
+    if (!tenantId || !token || (!isEmployee && !isOwner)) return;
+    const controller = new AbortController();
+
+    AppointmentsService.listStaff(tenantId, token, controller.signal)
+      .then((staff) => {
+        if (controller.signal.aborted) return;
+        setStaffResult({
+          businessId: tenantId,
+          token,
+          employees: staff.map(({ id, name }) => ({ id, nombre: name })),
+        });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setStaffResult({
+          businessId: tenantId,
+          token,
+          employees: [],
+          error: "No pudimos cargar los profesionales de tu agenda.",
+        });
+      });
+
+    return () => controller.abort();
+  }, [tenantId, token, isEmployee, isOwner]);
+
+  const currentStaff =
+    staffResult?.businessId === tenantId && staffResult?.token === token ? staffResult : null;
+  const empleados = currentStaff?.employees ?? [];
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const [viewMode, setViewMode] = useState<"day" | "week">("day");
+  const [selectedTurnoId, setSelectedTurnoId] = useState<string | number | null>(null);
+  const [selectedEmployeeFilter, setSelectedEmployeeFilter] = useState<string>("all");
+  const [isNewTurnoModalOpen, setIsNewTurnoModalOpen] = useState(false);
+  const [selectedSlotHour, setSelectedSlotHour] = useState<number>();
+  const [selectedSlotEmployeeId, setSelectedSlotEmployeeId] = useState<string>();
+  const [actionError, setActionError] = useState("");
+
+  const activeEmployeeFilter = empleados.find((employee) => employee.id === selectedEmployeeFilter);
+  const filteredEmpleados = isOwner && activeEmployeeFilter ? [activeEmployeeFilter] : empleados;
+  const { appointments, error, refresh } = useDailyAppointments(tenantId, selectedDate, {
+    token: isEmployee || isOwner ? token : null,
+    employeeId: isOwner ? activeEmployeeFilter?.id : undefined,
+  });
+  const visibleEmployeeIds = new Set(filteredEmpleados.map((employee) => employee.id));
+  const turnos = appointments
+    .filter((appointment) => visibleEmployeeIds.has(appointment.employeeId))
+    .map(mapAppointmentToTurno);
+  const selectedTurno = turnos.find((turno) => turno.id === selectedTurnoId) ?? null;
 
   const handleCancelTurno = async (turnoId: number | string) => {
+    if (!token) return;
+    setActionError("");
     try {
-      await cancelAppointment(tenantId, turnoId.toString());
-      setSelectedTurno((prev) =>
-        prev && prev.id === turnoId ? { ...prev, estado: "cancelado" as const } : prev,
-      );
-    } catch (error) {
-      console.error("Error cancelando turno:", error);
+      await AppointmentsService.cancel(turnoId.toString(), token);
+      refresh();
+    } catch {
+      setActionError("No pudimos cancelar el turno.");
     }
   };
 
@@ -121,21 +124,31 @@ export default function TurnosPage() {
     turnoId: number | string,
     data: { paidAmount?: number; tip?: number },
   ) => {
+    if (!token) return;
+    setActionError("");
     try {
-      await AppointmentsService.complete(turnoId.toString(), { status: "completado", ...data });
-      setSelectedTurno((prev) =>
-        prev && prev.id === turnoId ? { ...prev, estado: "completado" as const } : prev,
+      await AppointmentsService.complete(
+        turnoId.toString(),
+        { status: "completed", ...data },
+        token,
       );
-    } catch (error) {
-      console.error("Error completando turno:", error);
+      refresh();
+    } catch {
+      setActionError("No pudimos completar el turno.");
     }
   };
 
-  const handleOpenNewTurno = (hora?: number, empleadoId?: string) => {
-    setSelectedSlotHour(hora);
-    setSelectedSlotEmployeeId(empleadoId || (isEmployee ? "emp1" : filteredEmpleados[0]?.id));
-    setIsNewTurnoModalOpen(true);
-  };
+  const firstEmployeeId = filteredEmpleados[0]?.id;
+  const handleOpenNewTurno = useCallback(
+    (hora?: number, empleadoId?: string) => {
+      const targetEmployeeId = empleadoId || firstEmployeeId;
+      if (!targetEmployeeId) return;
+      setSelectedSlotHour(hora);
+      setSelectedSlotEmployeeId(targetEmployeeId);
+      setIsNewTurnoModalOpen(true);
+    },
+    [firstEmployeeId],
+  );
 
   // Atajos de teclado estilo Notion Calendar / Cron: [N] Nuevo turno, [W] Semana, [D] Día
   useEffect(() => {
@@ -157,7 +170,7 @@ export default function TurnosPage() {
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [filteredEmpleados, isEmployee]);
+  }, [handleOpenNewTurno]);
 
   return (
     <div className="flex flex-col h-full bg-transparent">
@@ -205,7 +218,8 @@ export default function TurnosPage() {
           )}
           <button
             onClick={() => handleOpenNewTurno()}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 shadow-sm transition-all active:scale-[0.98] cursor-pointer"
+            disabled={!firstEmployeeId}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 shadow-sm transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-default"
           >
             <Plus className="w-4 h-4" />
             <span>Nuevo Turno</span>
@@ -216,6 +230,16 @@ export default function TurnosPage() {
         </div>
       </div>
 
+      {(!authLoading && !tenantId) || currentStaff?.error || error || actionError ? (
+        <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">
+          {currentStaff?.error ||
+            actionError ||
+            (error
+              ? "No pudimos cargar los turnos de la agenda."
+              : "Tu cuenta no tiene un negocio asignado.")}
+        </p>
+      ) : null}
+
       <div className="flex-1 overflow-auto pt-4">
         <TurnoTimelineGrid
           turnos={turnos}
@@ -224,11 +248,15 @@ export default function TurnosPage() {
           onDateChange={setSelectedDate}
           viewMode={viewMode}
           onViewModeChange={setViewMode}
-          onSelectTurno={(turno) => setSelectedTurno(turno)}
-          onSlotClick={(hora, empId, date) => {
-            if (date) setSelectedDate(date);
-            handleOpenNewTurno(hora, empId);
-          }}
+          onSelectTurno={(turno) => setSelectedTurnoId(turno.id)}
+          onSlotClick={
+            firstEmployeeId
+              ? (hora, empId, date) => {
+                  if (date) setSelectedDate(date);
+                  handleOpenNewTurno(hora, empId);
+                }
+              : undefined
+          }
           isEmployeeView={isEmployee}
         />
       </div>
@@ -236,21 +264,28 @@ export default function TurnosPage() {
       {/* Modal de Detalles del Turno */}
       <TurnoDetalleModal
         turno={selectedTurno}
-        onClose={() => setSelectedTurno(null)}
+        onClose={() => setSelectedTurnoId(null)}
         onCancelTurno={handleCancelTurno}
         onCompleteTurno={handleCompleteTurno}
+        onRescheduled={refresh}
       />
 
       {/* Modal de Nuevo Turno Rápido (Walk-in) */}
-      <NuevoTurnoModal
-        isOpen={isNewTurnoModalOpen}
-        onClose={() => setIsNewTurnoModalOpen(false)}
-        onCreated={() => setIsNewTurnoModalOpen(false)}
-        initialHour={selectedSlotHour}
-        initialEmployeeId={selectedSlotEmployeeId}
-        employees={isEmployee ? filteredEmpleados : empleados}
-        businessId={tenantId}
-      />
+      {isNewTurnoModalOpen && tenantId && token && firstEmployeeId && (
+        <NuevoTurnoModal
+          onClose={() => setIsNewTurnoModalOpen(false)}
+          onCreated={() => {
+            setIsNewTurnoModalOpen(false);
+            refresh();
+          }}
+          initialHour={selectedSlotHour}
+          initialEmployeeId={selectedSlotEmployeeId}
+          initialDate={selectedDate}
+          employees={empleados}
+          businessId={tenantId}
+          token={token}
+        />
+      )}
     </div>
   );
 }

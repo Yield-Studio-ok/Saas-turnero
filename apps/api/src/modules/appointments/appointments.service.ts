@@ -1,343 +1,471 @@
-import { Injectable, BadRequestException, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { CreateAppointmentDto } from "./dto/create-appointment.dto";
-import { calculateAvailableSlots, TimeSlot } from "../../utils/availability.engine";
+import {
+  bookingDayOfWeek,
+  calculateAvailableSlots,
+  canBookTimeSlot,
+  isTimeRange,
+  timeToMinutes,
+} from "../../utils/availability.engine";
+import { lockEmployeeSchedule } from "../../utils/employee-schedule-lock";
+import type { AuthUser } from "../auth/auth.types";
+
+import { awardPoints, creditPoints, redeemReward } from "../rewards/rewards.service";
+
+const COMPLETED_STATUSES = ["completed", "completado", "completada", "finalizado", "finalizada"];
+const CANCELLED_STATUSES = ["cancelado", "cancelada", "cancelled", "canceled"];
+const ACTIVE_APPOINTMENT_STATUS = {
+  notIn: CANCELLED_STATUSES,
+  mode: "insensitive",
+} satisfies Prisma.StringFilter;
+
+const TIME_RANGE_FIELDS = { startTime: true, endTime: true } as const;
 
 @Injectable()
 export class AppointmentsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {}
 
-  async createAppointment(dto: CreateAppointmentDto) {
-    const rawBusinessId = dto.businessId || dto.localId;
-    if (!rawBusinessId) {
-      throw new BadRequestException("businessId or localId is required");
+  private getBookingBusinessId(dto: CreateAppointmentDto) {
+    const businessId = dto.businessId || dto.localId;
+    if (!businessId || (dto.localId && dto.localId !== businessId)) {
+      throw new BadRequestException("Provide one business ID");
+    }
+    return businessId;
+  }
+
+  private async getStaffScope(
+    user: AuthUser | undefined,
+    businessId?: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
+    if (!user) throw new UnauthorizedException();
+    if (typeof businessId !== "string" || !businessId) {
+      throw new BadRequestException("businessId is required");
     }
 
-    // 1. Resolve business
-    let biz = await this.prisma.business.findFirst({
-      where: {
-        OR: [{ id: rawBusinessId }, { name: rawBusinessId }],
-      },
-    });
-
-    if (!biz) {
-      // Fallback for demo-tenant or unknown businessId
-      biz = await this.prisma.business.findFirst();
-    }
-
-    if (!biz) {
-      throw new NotFoundException("Business not found");
-    }
-
-    const businessId = biz.id;
-
-    // 2. Resolve service
-    const { serviceId, date, startTime, endTime } = dto;
-    let service: any = null;
-
-    if (serviceId) {
-      service = await this.prisma.service.findUnique({ where: { id: serviceId } });
-      if (service && service.businessId !== businessId) {
-        service = null;
-      }
-    }
-
-    // If not found by ID, search by name for this business
-    if (!service && (dto.serviceName || serviceId)) {
-      const searchName = dto.serviceName || serviceId;
-      service = await this.prisma.service.findFirst({
+    if (user.role === "employee" && user.tenantId === businessId && user.email) {
+      const employees = await db.employee.findMany({
         where: {
+          id: user.employeeId,
           businessId,
-          name: { equals: searchName, mode: "insensitive" },
+          email: { equals: user.email, mode: "insensitive" },
         },
+        select: { id: true, name: true },
+        take: 2,
       });
+      if (employees.length === 1) {
+        return { businessId, employee: employees[0] };
+      }
     }
 
-    // If still not found, auto-create the service or pick the first existing service
-    if (!service) {
-      if (dto.serviceName || (serviceId && serviceId.startsWith("srv_"))) {
-        const name = dto.serviceName || "Servicio Walk-in";
-        const price = dto.price ?? 3500;
-        const duration = dto.duration ?? 30;
-        service = await this.prisma.service.create({
-          data: {
-            name,
-            price,
-            duration,
-            businessId,
-          },
+    if (user.role === "owner" || user.role === "superadmin") {
+      const business = await db.business.findFirst({
+        where: {
+          id: businessId,
+          ...(user.role === "owner" && {
+            OR: [{ ownerId: user.uid }, { owner: { firebaseUid: user.uid } }],
+          }),
+        },
+        select: { id: true },
+      });
+      if (business) return { businessId, employee: undefined };
+    }
+
+    throw new ForbiddenException("You do not have access to this business agenda");
+  }
+
+  private businessAppointments(businessId: string) {
+    return { businessId, employee: { businessId }, service: { businessId } };
+  }
+
+  async getStaff(user: AuthUser | undefined, businessId: string) {
+    const scope = await this.getStaffScope(user, businessId);
+    if (scope.employee) return [scope.employee];
+
+    return this.prisma.employee.findMany({
+      where: { businessId },
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    });
+  }
+
+  async createStaffAppointment(user: AuthUser | undefined, dto: CreateAppointmentDto) {
+    const scope = await this.getStaffScope(user, this.getBookingBusinessId(dto));
+    if (scope.employee && dto.employeeId !== scope.employee.id) {
+      throw new ForbiddenException("Employees can only book in their own agenda");
+    }
+
+    return this.createAppointment(dto);
+  }
+
+  private async loadAvailability(
+    db: Prisma.TransactionClient,
+    businessId: string,
+    employeeId: string,
+    date: string,
+    dayOfWeek: number,
+    excludeAppointmentId?: string,
+  ) {
+    const [workingHours, appointments, blocks] = await Promise.all([
+      db.schedule.findMany({
+        where: { businessId, employeeId, dayOfWeek },
+        select: TIME_RANGE_FIELDS,
+      }),
+      db.appointment.findMany({
+        where: {
+          ...this.businessAppointments(businessId),
+          id: excludeAppointmentId ? { not: excludeAppointmentId } : undefined,
+          employeeId,
+          date,
+          status: ACTIVE_APPOINTMENT_STATUS,
+        },
+        select: TIME_RANGE_FIELDS,
+      }),
+      db.employeeBlock.findMany({
+        where: { businessId, employeeId, date },
+        select: TIME_RANGE_FIELDS,
+      }),
+    ]);
+    return { workingHours, appointments, blocks };
+  }
+
+  private async getBookableService(
+    db: Prisma.TransactionClient,
+    businessId: string,
+    serviceId: string,
+  ) {
+    const service = await db.service.findUnique({
+      where: { id: serviceId, businessId, deletedAt: null },
+      select: { duration: true },
+    });
+    if (!service) throw new NotFoundException("Service not found in this business");
+    return service;
+  }
+
+  async createAppointment(
+    dto: CreateAppointmentDto & { rewardId?: string; quotedRewardCost?: number },
+    customerAccountId?: string,
+  ) {
+    const businessId = this.getBookingBusinessId(dto);
+    const { employeeId, serviceId, date, startTime, endTime } = dto;
+    if (!employeeId || !serviceId) {
+      throw new BadRequestException("employeeId and serviceId are required");
+    }
+
+    const dayOfWeek = bookingDayOfWeek(date);
+    const slot = { startTime, endTime };
+    if (!Number.isFinite(dayOfWeek) || !isTimeRange(slot)) {
+      throw new BadRequestException("A valid date and time range are required");
+    }
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        const business = await tx.business.findUnique({
+          where: { id: businessId },
+          select: { id: true },
         });
-      } else {
-        service = await this.prisma.service.findFirst({
-          where: { businessId },
-        });
-        if (!service) {
-          service = await this.prisma.service.create({
-            data: {
-              name: dto.serviceName || "Servicio General",
-              price: dto.price ?? 3500,
-              duration: dto.duration ?? 30,
-              businessId,
-            },
-          });
+        if (!business) throw new NotFoundException("Business not found");
+        await lockEmployeeSchedule(tx, businessId, employeeId);
+
+        const service = await this.getBookableService(tx, businessId, serviceId);
+        if (timeToMinutes(endTime) - timeToMinutes(startTime) !== service.duration) {
+          throw new BadRequestException("The time range must match the service duration");
         }
-      }
-    }
 
-    // 3. Resolve employee
-    let targetEmployeeId = dto.employeeId;
-    let employee: any = null;
-
-    if (
-      targetEmployeeId &&
-      targetEmployeeId !== "general" &&
-      !targetEmployeeId.startsWith("emp_mock") &&
-      targetEmployeeId !== "emp1" &&
-      targetEmployeeId !== "emp2" &&
-      targetEmployeeId !== "emp3"
-    ) {
-      employee = await this.prisma.employee.findUnique({ where: { id: targetEmployeeId } });
-      if (employee && employee.businessId !== businessId) {
-        employee = null;
-      }
-    }
-
-    // If employee not resolved yet, pick first employee of the business or match by name
-    if (!employee) {
-      if (dto.employeeName) {
-        employee = await this.prisma.employee.findFirst({
-          where: {
-            businessId,
-            name: { equals: dto.employeeName, mode: "insensitive" },
-          },
-        });
-      }
-      if (!employee) {
-        employee = await this.prisma.employee.findFirst({
-          where: { businessId },
-        });
-      }
-    }
-
-    // If business has no employees yet, auto-create a default employee
-    if (!employee) {
-      employee = await this.prisma.employee.create({
-        data: {
-          name: "Personal General",
+        const availability = await this.loadAvailability(
+          tx,
           businessId,
-        },
-      });
-    }
-
-    const resolvedEmployeeId: string = employee.id;
-
-    // 4. Overlap conflict checking
-    const [reqStartH, reqStartM] = startTime.split(":").map(Number);
-    const [reqEndH, reqEndM] = endTime.split(":").map(Number);
-    const reqStartMin = reqStartH * 60 + reqStartM;
-    const reqEndMin = reqEndH * 60 + reqEndM;
-
-    try {
-      const result = await this.prisma.$transaction(async (tx) => {
-        const existingAppointmentsDoc = await tx.appointment.findMany({
-          where: {
-            employeeId: resolvedEmployeeId,
-            date,
-            status: { notIn: ["Cancelado", "cancelado", "cancelled"] },
-          },
-        });
-
-        const hasOverlap = existingAppointmentsDoc.some((app) => {
-          const [appStartH, appStartM] = app.startTime.split(":").map(Number);
-          const [appEndH, appEndM] = app.endTime.split(":").map(Number);
-          const appStartMin = appStartH * 60 + appStartM;
-          const appEndMin = appEndH * 60 + appEndM;
-          return Math.max(reqStartMin, appStartMin) < Math.min(reqEndMin, appEndMin);
-        });
-
-        if (hasOverlap) {
-          throw new BadRequestException(
-            "The selected time slot overlaps with an existing appointment",
-          );
+          employeeId,
+          date,
+          dayOfWeek,
+        );
+        if (!canBookTimeSlot(slot, availability)) {
+          throw new ConflictException("The selected time slot is unavailable");
         }
 
-        return await tx.appointment.create({
+        if (dto.rewardId && !customerAccountId) throw new ForbiddenException();
+        const redemption =
+          dto.rewardId && customerAccountId
+            ? await redeemReward(
+                tx,
+                businessId,
+                customerAccountId,
+                dto.rewardId,
+                dto.quotedRewardCost,
+              )
+            : {};
+        const appointment = await tx.appointment.create({
           data: {
             date,
             startTime,
             endTime,
+            customerAccountId,
+            ...redemption,
             status: dto.status || "confirmed",
             customerName: dto.customerName || "Guest",
             customerEmail: dto.customerEmail || "guest@example.com",
             customerPhone: dto.customerPhone || null,
             notes: dto.notes || null,
             businessId,
-            employeeId: resolvedEmployeeId,
-            serviceId: service.id,
+            employeeId,
+            serviceId,
           },
-          include: {
-            service: true,
-            employee: true,
-          },
+          include: { service: true, employee: true },
         });
-      });
-
-      return result;
-    } catch (error: any) {
-      if (error instanceof BadRequestException) {
-        throw error;
-      }
-      throw new BadRequestException("Failed to create appointment: " + error.message);
-    }
+        if (appointment.redeemedPoints && customerAccountId) {
+          await tx.rewardMovement.create({
+            data: {
+              businessId,
+              accountId: customerAccountId,
+              appointmentId: appointment.id,
+              kind: "redemption",
+              points: -appointment.redeemedPoints,
+            },
+          });
+        }
+        return appointment;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
   }
 
   async getAvailableSlots(date: string, employeeId: string, serviceId: string) {
-    const employee = await this.prisma.employee.findUnique({ where: { id: employeeId } });
+    const dayOfWeek = bookingDayOfWeek(date);
+    if (!Number.isFinite(dayOfWeek) || !employeeId || !serviceId) {
+      throw new BadRequestException("A valid date, employeeId and serviceId are required");
+    }
+
+    const employee = await this.prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: { businessId: true },
+    });
     if (!employee) throw new NotFoundException("Employee not found");
 
-    const service = await this.prisma.service.findUnique({ where: { id: serviceId } });
-    if (!service) throw new NotFoundException("Service not found");
+    const service = await this.getBookableService(this.prisma, employee.businessId, serviceId);
+    const availability = await this.loadAvailability(
+      this.prisma,
+      employee.businessId,
+      employeeId,
+      date,
+      dayOfWeek,
+    );
+    return calculateAvailableSlots({ ...availability, serviceDuration: service.duration });
+  }
 
-    const dateObj = new Date(date + "T12:00:00Z");
-    const dayOfWeek = dateObj.getDay();
-
-    const schedules = await this.prisma.schedule.findMany({
-      where: { employeeId, dayOfWeek },
-    });
-
-    if (schedules.length === 0) {
-      return [];
+  async getBookedSlots(businessId: string, date: string, employeeId?: string) {
+    if (typeof businessId !== "string" || !businessId || !date) {
+      throw new BadRequestException("businessId and date are required");
     }
 
-    const workingHours: TimeSlot[] = schedules.map((s) => ({
-      startTime: s.startTime,
-      endTime: s.endTime,
-    }));
+    const business = await this.prisma.business.findUnique({
+      where: { id: businessId },
+      select: { id: true },
+    });
+    if (!business) throw new NotFoundException("Business not found");
 
-    const existingAppointmentsDoc = await this.prisma.appointment.findMany({
+    return this.prisma.appointment.findMany({
       where: {
+        ...this.businessAppointments(businessId),
         employeeId,
         date,
-        status: { notIn: ["Cancelado", "cancelado"] },
+        status: ACTIVE_APPOINTMENT_STATUS,
       },
-    });
-
-    const existingAppointments: TimeSlot[] = existingAppointmentsDoc.map((data) => ({
-      startTime: data.startTime,
-      endTime: data.endTime,
-    }));
-
-    const availableSlots = calculateAvailableSlots({
-      workingHours,
-      appointments: existingAppointments,
-      serviceDuration: service.duration,
-      slotInterval: service.duration,
-    });
-
-    return availableSlots;
-  }
-
-  async getAppointmentsByEmployeeAndDate(employeeId: string, date: string) {
-    const appointments = await this.prisma.appointment.findMany({
-      where: { employeeId, date },
-      include: { service: true, employee: true },
+      select: { startTime: true, endTime: true },
       orderBy: { startTime: "asc" },
     });
-    return appointments;
   }
 
-  async getAppointmentsByBusiness(businessId: string, date?: string) {
-    let biz = await this.prisma.business.findFirst({
-      where: { OR: [{ id: businessId }, { name: businessId }] },
-    });
-    if (!biz) {
-      biz = await this.prisma.business.findFirst();
+  async getAppointmentsByEmployeeAndDate(
+    user: AuthUser | undefined,
+    employeeId: string,
+    date: string,
+  ) {
+    if (!employeeId || !date) {
+      throw new BadRequestException("employeeId and date are required");
     }
-    const resolvedBizId = biz ? biz.id : businessId;
 
-    const where: any = { businessId: resolvedBizId };
-    if (date) {
-      where.date = date;
+    const employee = await this.prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: { businessId: true },
+    });
+    if (!employee) throw new NotFoundException("Employee not found");
+
+    return this.getAppointmentsByBusiness(user, employee.businessId, date, employeeId);
+  }
+
+  async getAppointmentsByBusiness(
+    user: AuthUser | undefined,
+    businessId: string,
+    date?: string,
+    employeeId?: string,
+  ) {
+    const scope = await this.getStaffScope(user, businessId);
+    if (employeeId && scope.employee && employeeId !== scope.employee.id) {
+      throw new ForbiddenException("You do not have access to this employee agenda");
     }
+
     return this.prisma.appointment.findMany({
-      where,
-      include: {
-        service: true,
-        employee: true,
+      where: {
+        ...this.businessAppointments(businessId),
+        employeeId: scope.employee?.id ?? employeeId,
+        date,
       },
-      orderBy: { startTime: "asc" },
+      include: { service: true, employee: true },
+      orderBy: [{ date: "asc" }, { startTime: "asc" }],
     });
+  }
+
+  private async findAppointmentForStaff(
+    user: AuthUser | undefined,
+    id: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
+    const appointment = await db.appointment.findUnique({
+      where: { id },
+      select: { businessId: true },
+    });
+    if (!appointment) throw new NotFoundException("Appointment not found");
+
+    const scope = await this.getStaffScope(user, appointment.businessId, db);
+    const scopedAppointment = await db.appointment.findUnique({
+      where: {
+        id,
+        ...this.businessAppointments(scope.businessId),
+        employeeId: scope.employee?.id,
+      },
+      include: { service: true },
+    });
+    if (!scopedAppointment) throw new NotFoundException("Appointment not found");
+
+    return scopedAppointment;
+  }
+
+  private async lockedAppointment(
+    tx: Prisma.TransactionClient,
+    user: AuthUser | undefined,
+    id: string,
+    customerAllowed: boolean,
+  ) {
+    await tx.$queryRaw`SELECT id FROM appointments WHERE id = ${id} FOR UPDATE`;
+    if (customerAllowed && user?.role === "user") {
+      const appointment = await tx.appointment.findFirst({
+        where: { id, customerAccountId: user.uid },
+        include: { service: true },
+      });
+      if (!appointment) throw new NotFoundException("Appointment not found");
+      return appointment;
+    }
+    return this.findAppointmentForStaff(user, id, tx);
   }
 
   async completeAppointment(
+    user: AuthUser | undefined,
     id: string,
     updateData: { status: string; paidAmount?: number; tip?: number },
   ) {
-    const appointment = await this.prisma.appointment.findUnique({ where: { id } });
-    if (!appointment) {
-      throw new NotFoundException("Appointment not found");
-    }
-
-    return await this.prisma.appointment.update({
-      where: { id },
-      data: {
-        status: updateData.status,
-        paidAmount: updateData.paidAmount,
-        tip: updateData.tip,
-      },
-    });
-  }
-
-  async cancelAppointment(id: string, reason?: string): Promise<Record<string, any>> {
-    const appointment = await this.prisma.appointment.findUnique({
-      where: { id },
-      include: { service: true },
-    });
-
-    if (!appointment) {
-      throw new NotFoundException(`Appointment with ID ${id} not found`);
-    }
-
-    const updated = await this.prisma.appointment.update({
-      where: { id },
-      data: {
-        status: "cancelled",
-        cancellationReason: reason,
-      },
-    });
-
-    // Añadir creditos al usuario si existe
-    if (appointment.customerEmail) {
-      const user = await this.prisma.user.findUnique({
-        where: { email: appointment.customerEmail },
-      });
-      if (user) {
-        // sumamos creditos basados en el precio del servicio (o un monto fijo)
-        const creditToAdd = appointment.service ? appointment.service.price : 10;
-        await this.prisma.user.update({
-          where: { id: user.id },
-          data: { credits: { increment: creditToAdd } },
-        });
+    if (!COMPLETED_STATUSES.includes(updateData.status.toLowerCase()))
+      throw new BadRequestException("Estado de finalización inválido.");
+    return this.prisma.$transaction(async (tx) => {
+      const appointment = await this.lockedAppointment(tx, user, id, false);
+      const status = appointment.status.toLowerCase();
+      if (COMPLETED_STATUSES.includes(status)) return appointment;
+      if (CANCELLED_STATUSES.includes(status))
+        throw new ConflictException("El turno ya fue cancelado.");
+      if (appointment.customerAccountId) {
+        await awardPoints(
+          tx,
+          appointment.businessId,
+          appointment.customerAccountId,
+          id,
+          "visitPoints",
+        );
       }
-    }
-
-    // Mock envio de email
-    console.log(`Simulando envio de email de cancelacion a: ${appointment.customerEmail}`);
-
-    return updated;
+      return tx.appointment.update({ where: { id }, data: { ...updateData, status: "completed" } });
+    });
   }
 
-  async cancel(id: string, reason?: string) {
-    return this.cancelAppointment(id, reason);
+  async cancelAppointment(user: AuthUser | undefined, id: string, reason?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const appointment = await this.lockedAppointment(tx, user, id, false);
+      const status = appointment.status.toLowerCase();
+      if (CANCELLED_STATUSES.includes(status)) return appointment;
+      if (COMPLETED_STATUSES.includes(status))
+        throw new ConflictException("El turno ya fue completado.");
+      if (appointment.customerAccountId && appointment.redeemedPoints) {
+        await creditPoints(
+          tx,
+          appointment.businessId,
+          appointment.customerAccountId,
+          id,
+          "refund",
+          appointment.redeemedPoints,
+        );
+      }
+      // Preserve the existing cancellation credit independently of the local points balance.
+      if (appointment.customerEmail) {
+        const customer = await tx.user.findUnique({ where: { email: appointment.customerEmail } });
+        if (customer) {
+          await tx.user.update({
+            where: { id: customer.id },
+            data: { credits: { increment: Math.round(appointment.service.price) } },
+          });
+        }
+      }
+      return tx.appointment.update({
+        where: { id },
+        data: { status: "cancelled", cancellationReason: reason },
+      });
+    });
   }
 
-  async getAppointmentById(id: string) {
-    const appointment = await this.prisma.appointment.findUnique({ where: { id } });
+  async reschedule(
+    user: AuthUser | undefined,
+    id: string,
+    slot: { date: string; startTime: string; endTime: string },
+  ) {
+    const day = bookingDayOfWeek(slot.date);
+    if (!Number.isFinite(day) || !isTimeRange(slot))
+      throw new BadRequestException("Fecha u horario inválidos.");
+    return this.prisma.$transaction(async (tx) => {
+      const appointment = await this.lockedAppointment(tx, user, id, true);
+      const { businessId, employeeId, serviceId } = appointment;
+      if (
+        [...CANCELLED_STATUSES, ...COMPLETED_STATUSES].includes(appointment.status.toLowerCase())
+      ) {
+        throw new ConflictException("El turno ya finalizó.");
+      }
+      await lockEmployeeSchedule(tx, businessId, employeeId);
+      const service = await this.getBookableService(tx, businessId, serviceId);
+      if (timeToMinutes(slot.endTime) - timeToMinutes(slot.startTime) !== service.duration) {
+        throw new BadRequestException("La duración debe coincidir con el servicio.");
+      }
+      const availability = await this.loadAvailability(
+        tx,
+        businessId,
+        employeeId,
+        slot.date,
+        day,
+        id,
+      );
+      if (!canBookTimeSlot(slot, availability))
+        throw new ConflictException("El horario ya no está disponible.");
+      return tx.appointment.update({
+        where: { id },
+        data: { date: slot.date, startTime: slot.startTime, endTime: slot.endTime },
+      });
+    });
+  }
 
-    if (!appointment) {
-      throw new NotFoundException("Appointment with ID ${id} not found");
-    }
-
-    return appointment;
+  async getAppointmentById(user: AuthUser | undefined, id: string) {
+    return this.findAppointmentForStaff(user, id);
   }
 }

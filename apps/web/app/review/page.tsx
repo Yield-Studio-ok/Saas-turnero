@@ -2,6 +2,8 @@
 
 import { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useAuth } from "@/lib/auth-context";
+import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 
 function ReviewForm() {
@@ -9,7 +11,10 @@ function ReviewForm() {
   const searchParams = useSearchParams();
   const businessId = searchParams.get("businessId") || "";
   const appointmentId = searchParams.get("appointmentId") || "";
-  const userId = searchParams.get("userId") || ""; // could be fetched from context
+  const { token, user, loading: authLoading } = useAuth();
+  const [awardedPoints, setAwardedPoints] = useState(0);
+  const [error, setError] = useState("");
+  const requiresLogin = Boolean(appointmentId && (!token || user?.role !== "user"));
 
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
@@ -19,21 +24,26 @@ function ReviewForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setError("");
 
     try {
-      await apiFetch("/reviews", {
-        method: "POST",
-        body: JSON.stringify({
-          rating,
-          comment,
-          businessId,
-          appointmentId: appointmentId || undefined,
-          userId: userId || undefined,
-        }),
-      });
+      const review = await apiFetch<{ awardedPoints: number }>(
+        appointmentId ? "/reviews/appointment" : "/reviews",
+        {
+          token: token || undefined,
+          method: "POST",
+          body: JSON.stringify({
+            rating,
+            comment,
+            businessId,
+            appointmentId: appointmentId || undefined,
+          }),
+        },
+      );
+      setAwardedPoints(review.awardedPoints);
       setSuccess(true);
-    } catch {
-      alert("Ocurrió un error al enviar la reseña");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Ocurrió un error al enviar la reseña");
     } finally {
       setLoading(false);
     }
@@ -44,7 +54,11 @@ function ReviewForm() {
       <div className="max-w-md mx-auto mt-20 p-6 bg-white rounded-xl shadow-md text-center">
         <h2 className="text-2xl font-bold text-green-600 mb-4">¡Gracias por tu reseña!</h2>
         <p className="text-gray-600 mb-6">Tus comentarios nos ayudan a mejorar.</p>
-        <p className="text-sm text-blue-600 font-medium">¡Has sumado 10 puntos de fidelidad!</p>
+        {awardedPoints > 0 && (
+          <p className="text-sm text-blue-600 font-medium">
+            Sumaste {awardedPoints} puntos en este local.
+          </p>
+        )}
         <button
           onClick={() => router.push("/")}
           className="mt-6 w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700"
@@ -86,9 +100,18 @@ function ReviewForm() {
           ></textarea>
         </div>
 
+        {error && <p role="alert">{error}</p>}
+        {requiresLogin && !authLoading && (
+          <Link
+            className="block underline"
+            href={`/login?callbackUrl=${encodeURIComponent("/review?" + searchParams.toString())}`}
+          >
+            Ingresá con la cuenta que reservó el turno
+          </Link>
+        )}
         <button
           type="submit"
-          disabled={loading || !businessId}
+          disabled={loading || !businessId || requiresLogin || authLoading}
           className="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50"
         >
           {loading ? "Enviando..." : "Enviar reseña"}
