@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { agendaWeek } from "../lib/agenda-day";
 import type { Appointment, AppointmentStatus } from "../types/appointment";
 import { AppointmentsService, formatDateToYYYYMMDD } from "../lib/appointments-service";
 
@@ -8,6 +9,7 @@ export interface UseDailyAppointmentsOptions {
   token?: string | null;
   employeeId?: string;
   status?: AppointmentStatus | string;
+  week?: boolean;
 }
 
 export interface UseDailyAppointmentsReturn {
@@ -34,8 +36,11 @@ export function useDailyAppointments(
   options?: UseDailyAppointmentsOptions,
 ): UseDailyAppointmentsReturn {
   const dateKey = formatDateToYYYYMMDD(date);
-  const { token, employeeId, status } = options ?? {};
-  const key = JSON.stringify([localId, dateKey, employeeId, status]);
+  const { token, employeeId, status, week } = options ?? {};
+  const queryDate = week
+    ? formatDateToYYYYMMDD(agendaWeek(new Date(`${dateKey}T12:00:00`))[0])
+    : dateKey;
+  const key = JSON.stringify([localId, queryDate, employeeId, status, week]);
   const [result, setResult] = useState<AppointmentResult | null>(null);
   const [revision, setRevision] = useState(0);
 
@@ -47,12 +52,16 @@ export function useDailyAppointments(
     async function load() {
       if (!localId || !token) return;
       try {
-        const appointments = await AppointmentsService.list(
-          localId,
-          token,
-          { date: dateKey, employeeId },
-          controller.signal,
-        );
+        const dates = week
+          ? agendaWeek(new Date(`${queryDate}T12:00:00`)).map(formatDateToYYYYMMDD)
+          : [queryDate];
+        const appointments = (
+          await Promise.all(
+            dates.map((date) =>
+              AppointmentsService.list(localId, token, { date, employeeId }, controller.signal),
+            ),
+          )
+        ).flat();
 
         if (controller.signal.aborted) return;
         setResult({
@@ -79,7 +88,7 @@ export function useDailyAppointments(
       controller.abort();
       clearTimeout(timer);
     };
-  }, [dateKey, employeeId, key, localId, revision, status, token]);
+  }, [employeeId, key, localId, queryDate, revision, status, token, week]);
 
   const current = result?.key === key && result.token === token ? result : null;
 
