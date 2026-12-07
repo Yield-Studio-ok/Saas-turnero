@@ -38,7 +38,15 @@ const localClock = new Intl.DateTimeFormat("sv-SE", {
 export type AppointmentManagementAccess = { appointmentId: string; businessId: string };
 type AppointmentActor = AuthUser | AppointmentManagementAccess | undefined;
 
-function canManageByLink({ date, startTime, status }: { date: string; startTime: string; status: string }) {
+function canManageByLink({
+  date,
+  startTime,
+  status,
+}: {
+  date: string;
+  startTime: string;
+  status: string;
+}) {
   return (
     ![...COMPLETED_STATUSES, ...CANCELLED_STATUSES].includes(status.toLowerCase()) &&
     `${date} ${startTime}` > localClock.format(new Date())
@@ -364,10 +372,17 @@ export class AppointmentsService {
     return scopedAppointment;
   }
 
-  private async findManagedAppointment(access: AppointmentManagementAccess, db: Prisma.TransactionClient) {
+  private async findManagedAppointment(
+    access: AppointmentManagementAccess,
+    db: Prisma.TransactionClient,
+  ) {
     const appointment = await db.appointment.findUnique({
       where: { id: access.appointmentId, ...this.businessAppointments(access.businessId) },
-      include: { service: true, employee: { select: { name: true } }, business: { select: { name: true } } },
+      include: {
+        service: true,
+        employee: { select: { name: true } },
+        business: { select: { name: true } },
+      },
     });
     if (!appointment) throw new NotFoundException("No encontramos el turno de este enlace.");
     return appointment;
@@ -390,17 +405,24 @@ export class AppointmentsService {
 
   async getManagedAppointmentSlots(access: AppointmentManagementAccess, date: string) {
     const appointment = await this.findManagedAppointment(access, this.prisma);
-    if (!canManageByLink(appointment)) throw new ConflictException("El turno ya no se puede modificar.");
+    if (!canManageByLink(appointment))
+      throw new ConflictException("El turno ya no se puede modificar.");
     const day = bookingDayOfWeek(date);
     if (!Number.isFinite(day)) throw new BadRequestException("Fecha inválida.");
     const { businessId, employeeId, serviceId } = appointment;
     const service = await this.getBookableService(this.prisma, businessId, serviceId);
     const availability = await this.loadAvailability(
-      this.prisma, businessId, employeeId, date, day, appointment.id,
+      this.prisma,
+      businessId,
+      employeeId,
+      date,
+      day,
+      appointment.id,
     );
     const now = localClock.format(new Date());
-    return calculateAvailableSlots({ ...availability, serviceDuration: service.duration })
-      .filter(({ startTime }) => `${date} ${startTime}` > now);
+    return calculateAvailableSlots({ ...availability, serviceDuration: service.duration }).filter(
+      ({ startTime }) => `${date} ${startTime}` > now,
+    );
   }
 
   private async lockedAppointment(
@@ -499,8 +521,12 @@ export class AppointmentsService {
     return this.prisma.$transaction(async (tx) => {
       const appointment = await this.lockedAppointment(tx, user, id, true);
       const { businessId, employeeId, serviceId } = appointment;
-      if (user && "appointmentId" in user &&
-          (!canManageByLink(appointment) || `${slot.date} ${slot.startTime}` <= localClock.format(new Date()))) {
+      if (
+        user &&
+        "appointmentId" in user &&
+        (!canManageByLink(appointment) ||
+          `${slot.date} ${slot.startTime}` <= localClock.format(new Date()))
+      ) {
         throw new ConflictException("El turno o el horario elegido ya no se puede modificar.");
       }
       if (

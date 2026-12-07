@@ -69,7 +69,11 @@ export class AppointmentManagementController {
   @Header("Cache-Control", "no-store")
   async cancel(@Body() { token }: ManagementTokenDto) {
     const access = this.management.access(token);
-    await this.appointments.cancelAppointment(access, access.appointmentId, "Cancelado por el cliente");
+    await this.appointments.cancelAppointment(
+      access,
+      access.appointmentId,
+      "Cancelado por el cliente",
+    );
     return this.appointments.getManagedAppointment(access);
   }
 }

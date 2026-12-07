@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { ApiError, apiFetch } from "@/lib/api";
 
-export function AppointmentWhatsApp({ appointmentId, token }: { appointmentId: string; token: string }) {
+export function AppointmentWhatsApp({
+  appointmentId,
+  token,
+}: {
+  appointmentId: string;
+  token: string;
+}) {
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -25,17 +31,24 @@ export function AppointmentWhatsApp({ appointmentId, token }: { appointmentId: s
     }
   }
 
-  const style = "inline-flex min-h-10 items-center justify-center rounded-lg border border-green-200 bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-800 hover:bg-green-100 disabled:opacity-50";
+  const style =
+    "inline-flex min-h-10 items-center justify-center rounded-lg border border-green-200 bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-800 hover:bg-green-100 disabled:opacity-50";
   return (
     <div className="min-w-0 flex-1">
       {url ? (
-        <a className={style} href={url} target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a>
+        <a className={style} href={url} target="_blank" rel="noopener noreferrer">
+          Abrir WhatsApp
+        </a>
       ) : (
         <button type="button" className={style} disabled={busy} onClick={() => void prepare()}>
           {busy ? "Preparando…" : "Preparar WhatsApp"}
         </button>
       )}
-      {error && <p role="alert" className="mt-1 text-xs text-rose-700">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-1 text-xs text-rose-700">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

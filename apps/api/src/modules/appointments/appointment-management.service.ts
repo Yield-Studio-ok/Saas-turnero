@@ -34,7 +34,10 @@ export class AppointmentManagementService {
       throw new BadRequestException("El turno ya no se puede modificar.");
     }
 
-    const phone = appointment.customerPhone?.trim().replace(/[\s().-]/g, "").replace(/^00/, "+");
+    const phone = appointment.customerPhone
+      ?.trim()
+      .replace(/[\s().-]/g, "")
+      .replace(/^00/, "+");
     // The wa.me path requires an international number, without its leading plus.
     if (!phone || !/^(?:\+[1-9]\d{7,14}|54\d{10,11})$/.test(phone)) {
       throw new BadRequestException("El teléfono del cliente debe incluir el código de país.");

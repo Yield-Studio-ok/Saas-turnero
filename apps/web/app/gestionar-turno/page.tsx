@@ -104,63 +104,103 @@ export default function ManageAppointmentPage() {
 
   const cancelled = /cancel/.test(appointment?.status.toLowerCase() ?? "");
   const currentSlots = slots?.date === date ? slots : null;
-  const buttonClass = "min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-100";
-  const submitClass = "min-h-11 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50";
+  const buttonClass =
+    "min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-100";
+  const submitClass =
+    "min-h-11 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50";
 
   return (
     <main className="min-h-screen bg-slate-100 px-4 py-10 text-slate-900">
       <div className="mx-auto max-w-lg space-y-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
         <h1 className="text-2xl font-bold">Gestionar turno</h1>
         {loading && <p role="status">Consultando tu turno…</p>}
-        {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
-        {notice && <p role="status" className="text-sm font-semibold text-emerald-800">{notice}</p>}
+        {error && (
+          <p role="alert" className="text-sm text-rose-700">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="text-sm font-semibold text-emerald-800">
+            {notice}
+          </p>
+        )}
         {appointment && (
           <>
             <div className="space-y-1 border-b border-slate-200 pb-4">
               <h2 className="text-lg font-semibold">{appointment.business.name}</h2>
-              <p>{appointment.service.name} con {appointment.employee.name}</p>
+              <p>
+                {appointment.service.name} con {appointment.employee.name}
+              </p>
               <p className="text-slate-600">
-                {dateLabel.format(new Date(`${appointment.date}T12:00:00Z`))} a las {appointment.startTime}
+                {dateLabel.format(new Date(`${appointment.date}T12:00:00Z`))} a las{" "}
+                {appointment.startTime}
               </p>
             </div>
             {!appointment.canManage && !notice && (
-              <p>{cancelled ? "Este turno fue cancelado." : "Este turno ya no se puede modificar."}</p>
+              <p>
+                {cancelled ? "Este turno fue cancelado." : "Este turno ya no se puede modificar."}
+              </p>
             )}
             {appointment.canManage && !action && (
               <div className="flex flex-wrap gap-2">
-                <button className={submitClass} type="button" onClick={() => {
-                  setNotice("");
-                  setDate(appointment.date);
-                  setSlot(null);
-                  setSlots(null);
-                  setAction("reschedule");
-                }}>Cambiar fecha u horario</button>
-                <button className={buttonClass} type="button" onClick={() => {
-                  setNotice("");
-                  setAction("cancel");
-                }}>Cancelar turno</button>
+                <button
+                  className={submitClass}
+                  type="button"
+                  onClick={() => {
+                    setNotice("");
+                    setDate(appointment.date);
+                    setSlot(null);
+                    setSlots(null);
+                    setAction("reschedule");
+                  }}
+                >
+                  Cambiar fecha u horario
+                </button>
+                <button
+                  className={buttonClass}
+                  type="button"
+                  onClick={() => {
+                    setNotice("");
+                    setAction("cancel");
+                  }}
+                >
+                  Cancelar turno
+                </button>
               </div>
             )}
             {action === "reschedule" && (
               <section aria-label="Elegir nuevo horario" className="space-y-3">
-                <label htmlFor="new-booking-date" className="block text-sm font-semibold">Nueva fecha</label>
-                <input id="new-booking-date" type="date" min={localDay.format(new Date())}
-                  value={date} disabled={busy}
+                <label htmlFor="new-booking-date" className="block text-sm font-semibold">
+                  Nueva fecha
+                </label>
+                <input
+                  id="new-booking-date"
+                  type="date"
+                  min={localDay.format(new Date())}
+                  value={date}
+                  disabled={busy}
                   className="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
                   onChange={(event) => {
                     setDate(event.target.value);
                     setSlot(null);
                     setSlots(null);
                     setError("");
-                  }} />
+                  }}
+                />
                 {date && !currentSlots && <p role="status">Consultando horarios…</p>}
                 {currentSlots?.error && (
                   <div className="space-y-2 text-sm">
                     <p>{currentSlots.error}</p>
-                    <button className={buttonClass} type="button" onClick={() => {
-                      setSlots(null);
-                      setSlotAttempt((attempt) => attempt + 1);
-                    }}>Reintentar horarios</button>
+                    <button
+                      className={buttonClass}
+                      type="button"
+                      onClick={() => {
+                        setSlots(null);
+                        setSlotAttempt((attempt) => attempt + 1);
+                      }}
+                    >
+                      Reintentar horarios
+                    </button>
                   </div>
                 )}
                 {currentSlots && !currentSlots.error && currentSlots.items.length === 0 && (
@@ -168,13 +208,24 @@ export default function ManageAppointmentPage() {
                 )}
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                   {currentSlots?.items.map((item) => (
-                    <button type="button" disabled={busy} key={item.startTime}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      key={item.startTime}
                       aria-pressed={slot?.startTime === item.startTime}
                       className={slot?.startTime === item.startTime ? submitClass : buttonClass}
-                      onClick={() => setSlot(item)}>{item.startTime}</button>
+                      onClick={() => setSlot(item)}
+                    >
+                      {item.startTime}
+                    </button>
                   ))}
                 </div>
-                <button className={submitClass} type="button" disabled={busy || !slot} onClick={() => void save()}>
+                <button
+                  className={submitClass}
+                  type="button"
+                  disabled={busy || !slot}
+                  onClick={() => void save()}
+                >
                   {busy ? "Guardando…" : "Confirmar cambio"}
                 </button>
               </section>
@@ -182,16 +233,28 @@ export default function ManageAppointmentPage() {
             {action === "cancel" && (
               <section aria-label="Confirmar cancelación" className="space-y-3">
                 <p>¿Querés cancelar este turno?</p>
-                <button className={submitClass} type="button" disabled={busy} onClick={() => void save()}>
+                <button
+                  className={submitClass}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void save()}
+                >
                   {busy ? "Cancelando…" : "Sí, cancelar turno"}
                 </button>
               </section>
             )}
             {action && (
-              <button className={buttonClass} type="button" disabled={busy} onClick={() => {
-                setAction(null);
-                setError("");
-              }}>Volver sin hacer cambios</button>
+              <button
+                className={buttonClass}
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setAction(null);
+                  setError("");
+                }}
+              >
+                Volver sin hacer cambios
+              </button>
             )}
           </>
         )}
