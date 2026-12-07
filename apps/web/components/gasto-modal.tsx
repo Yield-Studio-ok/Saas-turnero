@@ -78,7 +78,7 @@ export function GastoModal({ isOpen, onClose, onSave }: GastoModalProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
       <div
-        className="bg-white rounded-2xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border border-slate-100 transform transition-all"
+        className="bg-white rounded-2xl max-w-lg w-full max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain p-4 sm:p-7 shadow-2xl border border-slate-100 transform transition-all"
         role="dialog"
         aria-modal="true"
       >

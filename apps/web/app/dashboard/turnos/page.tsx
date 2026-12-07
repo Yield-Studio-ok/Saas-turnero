@@ -217,8 +217,9 @@ export default function TurnosPage() {
             </div>
           ) : (
             isOwner && (
-              <div className="min-w-0 flex-1 sm:w-56 sm:flex-none">
+              <div className="w-full min-w-0 sm:w-56">
                 <CustomSelect
+                  aria-label="Filtrar agenda por profesional"
                   value={selectedEmployeeFilter}
                   onChange={(val) => setSelectedEmployeeFilter(val as string)}
                   options={[

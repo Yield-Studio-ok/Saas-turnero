@@ -471,7 +471,7 @@ export default function DashboardFinanzasPage() {
         {/* Acciones Superiores */}
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Selector de Período con CustomSelect */}
-          <div className="w-60">
+          <div className="w-full sm:w-60">
             <CustomSelect
               options={PERIOD_OPTIONS}
               value={selectedPeriod}
@@ -496,7 +496,7 @@ export default function DashboardFinanzasPage() {
             title="Exportar transacciones a CSV"
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-            <span className="hidden sm:inline">Exportar CSV</span>
+            <span>Exportar CSV</span>
           </button>
 
           {/* Botón Descargar Reporte PDF */}
@@ -506,7 +506,7 @@ export default function DashboardFinanzasPage() {
             title="Descargar o imprimir informe en PDF"
           >
             <Printer className="w-4 h-4 text-blue-600" />
-            <span className="hidden sm:inline">Reporte PDF</span>
+            <span>Reporte PDF</span>
           </button>
         </div>
       </div>

@@ -59,7 +59,7 @@ function EmpleadoPerfil({ user, token }: { user: ExtendedUser; token: string }) 
 
   return (
     <div className="max-w-2xl bg-white p-8 rounded-2xl shadow-sm border border-gray-200">
-      <div className="flex items-center justify-between border-b pb-5 mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-5 mb-6">
         <div>
           <h2 className="text-2xl font-bold text-gray-800">Mi Perfil</h2>
           <p className="text-gray-500 text-sm mt-1">Administra tu nombre y la foto de tu cuenta.</p>
@@ -275,8 +275,8 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
   }
 
   return (
-    <div className="max-w-4xl bg-white p-8 rounded-2xl shadow-sm border border-gray-200">
-      <div className="mb-6 flex items-center justify-between border-b pb-5">
+    <div className="max-w-4xl min-w-0 bg-white p-4 sm:p-8 rounded-2xl shadow-sm border border-gray-200">
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3 border-b pb-5">
         <div>
           <h2 className="text-2xl font-bold text-gray-800">Perfil del Local & Marca</h2>
           <p className="text-gray-500 mt-1 text-sm">

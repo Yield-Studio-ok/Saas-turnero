@@ -53,9 +53,9 @@ export function DashboardSidebar({ onClose }: { onClose?: () => void } = {}) {
   const currentNavItems = isEmployee ? employeeNavItems : navItems;
 
   return (
-    <aside className="w-72 h-full bg-[#0F172A] text-slate-300 flex flex-col border-r border-slate-800 transition-all duration-300 print:hidden">
+    <aside className="w-full md:w-72 h-full min-h-0 bg-[#0F172A] text-slate-300 flex flex-col border-r border-slate-800 transition-all duration-300 print:hidden">
       {/* Brand Header */}
-      <div className="h-16 flex items-center justify-between px-6 border-b border-slate-800/60 bg-[#0B1120]">
+      <div className="h-16 shrink-0 flex items-center justify-between px-6 border-b border-slate-800/60 bg-[#0B1120]">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold shadow-lg shadow-blue-500/20">
             T
@@ -80,7 +80,7 @@ export function DashboardSidebar({ onClose }: { onClose?: () => void } = {}) {
       </div>
 
       {/* Main Navigation */}
-      <nav className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto custom-scrollbar">
+      <nav className="flex-1 min-h-0 px-4 py-6 space-y-1.5 overflow-y-auto overscroll-contain custom-scrollbar">
         <p className="px-3 text-xs font-semibold text-slate-500 uppercase tracking-wider mb-4">
           {isEmployee ? "Panel de Operaciones" : "Menu Principal"}
         </p>
@@ -141,7 +141,7 @@ export function DashboardSidebar({ onClose }: { onClose?: () => void } = {}) {
       </nav>
 
       {/* Footer / User Profile */}
-      <div className="p-4 border-t border-slate-800/60 bg-[#0B1120]/50">
+      <div className="p-4 shrink-0 border-t border-slate-800/60 bg-[#0B1120]/50">
         <button
           onClick={() => {
             onClose?.();
