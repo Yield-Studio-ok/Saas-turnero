@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import {
   ShoppingBag,
   CheckCircle2,
@@ -20,13 +21,13 @@ export interface CounterProduct {
   id: string;
   name: string;
   price: number;
-  available: boolean; // Only available or out of stock! No numeric units or margins
+  available: boolean;
   category?: string;
 }
 
 export interface CounterSale {
   id: string;
-  productId: string;
+  productId: string | null;
   productName: string;
   quantity: number;
   unitPrice: number;
@@ -37,70 +38,50 @@ export interface CounterSale {
   employeeName?: string;
 }
 
-const defaultProducts: CounterProduct[] = [
-  {
-    id: "prod_1",
-    name: "Shampoo Profesional Anti-caída (300ml)",
-    price: 2500,
-    available: true,
-    category: "Cuidado Capilar",
-  },
-  {
-    id: "prod_2",
-    name: "Cera Modeladora Efecto Mate",
-    price: 1800,
-    available: true,
-    category: "Peinado",
-  },
-  {
-    id: "prod_3",
-    name: "Aceite Nutritivo para Barba (50ml)",
-    price: 2200,
-    available: true,
-    category: "Barbería",
-  },
-  {
-    id: "prod_4",
-    name: "Pomada Fijación Extra Fuerte",
-    price: 2100,
-    available: false,
-    category: "Peinado",
-  },
-  {
-    id: "prod_5",
-    name: "Loción After Shave Refrescante",
-    price: 1600,
-    available: true,
-    category: "Barbería",
-  },
-  {
-    id: "prod_6",
-    name: "Gel Exfoliante Facial Masculino",
-    price: 1950,
-    available: false,
-    category: "Cuidado Facial",
-  },
-  {
-    id: "prod_7",
-    name: "Peine Profesional de Carbono",
-    price: 950,
-    available: true,
-    category: "Accesorios",
-  },
-];
+type CounterProductResponse = {
+  id: string;
+  name: string;
+  price: number;
+  stock: number;
+  description?: string;
+};
+
+type CounterSaleResponse = Omit<CounterSale, "paymentMethod" | "timestamp" | "productName"> & {
+  productName?: string | null;
+  product?: { name: string };
+  paymentMethod: string;
+  createdAt: string;
+};
+
+function toCounterSale(sale: CounterSaleResponse): CounterSale {
+  const paymentMethod =
+    sale.paymentMethod === "card" || sale.paymentMethod === "tarjeta"
+      ? "tarjeta"
+      : sale.paymentMethod === "transfer" || sale.paymentMethod === "transferencia"
+        ? "transferencia"
+        : "efectivo";
+  return {
+    ...sale,
+    productName: sale.productName || sale.product?.name || "Producto",
+    paymentMethod,
+    timestamp: new Date(sale.createdAt).toLocaleTimeString("es-AR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+  };
+}
 
 export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?: string }) {
   const { user, token } = useAuth();
   const businessId = user?.tenantId || "";
-  const employeeId = user?.employeeId || "";
 
-  const [products, setProducts] = useState<CounterProduct[]>(defaultProducts);
-  const [selectedProductId, setSelectedProductId] = useState<string>(defaultProducts[0]?.id || "");
+  const [products, setProducts] = useState<CounterProduct[]>([]);
+  const [selectedProductId, setSelectedProductId] = useState<string>("");
   const [quantity, setQuantity] = useState<number>(1);
   const [paymentMethod, setPaymentMethod] = useState<"efectivo" | "tarjeta" | "transferencia">(
     "efectivo",
   );
-  const [clientName, setClientName] = useState<string>(" ");
+  const [clientName, setClientName] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState<string>("");
 
   const [salesHistory, setSalesHistory] = useState<CounterSale[]>([]);
@@ -109,143 +90,106 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
   const ITEMS_PER_PAGE = 10;
 
   const [successToast, setSuccessToast] = useState<string | null>(null);
-  const [lastSaleReceipt, setLastSaleReceipt] = useState<CounterSale | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [cart, setCart] = useState<{ productId: string; quantity: number }[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
 
     async function loadData() {
-      // 1. Fetch real products if businessId is available
-      try {
-        if (businessId && token) {
-          const apiProducts = await apiFetch<any[]>(
-            `/products/counter?businessId=${encodeURIComponent(businessId)}`,
-            { token },
-          );
-          if (isMounted && Array.isArray(apiProducts) && apiProducts.length > 0) {
-            const mapped = apiProducts.map((p) => ({
-              id: p.id,
-              name: p.name,
-              price: p.price,
-              available: (p.stock ?? 0) > 0,
-              category: p.description || "General",
-            }));
-            setProducts(mapped);
-            if (mapped[0]) setSelectedProductId(mapped[0].id);
-          }
-        }
-      } catch (err) {
-        console.warn("Using default products fallback", err);
+      if (!businessId || !token) {
+        setLoadingSales(false);
+        return;
       }
 
-      // 2. Fetch shift sales from API
-      try {
-        if (employeeId && token) {
-          const query = businessId
-            ? `/products/sales/shift?employeeId=${employeeId}&businessId=${businessId}`
-            : `/products/sales/shift?employeeId=${employeeId}`;
-          const shiftSales = await apiFetch<any[]>(query, { token });
-          if (isMounted && Array.isArray(shiftSales)) {
-            setSalesHistory(
-              shiftSales.map((s) => ({
-                id: s.id,
-                productId: s.productId,
-                productName: s.product?.name || "Producto",
-                quantity: s.quantity,
-                unitPrice: s.unitPrice,
-                total: s.total,
-                paymentMethod: (s.paymentMethod as any) || "efectivo",
-                clientName: s.clientName || undefined,
-                timestamp: new Date(s.createdAt).toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                }),
-                employeeName: s.employee?.name || employeeName,
-              })),
-            );
-          }
-        }
-      } catch (err) {
-        console.warn("Could not load shift sales from API", err);
-      } finally {
-        if (isMounted) setLoadingSales(false);
+      setLoadingSales(true);
+      const query = new URLSearchParams({ businessId });
+      const [catalog, history] = await Promise.allSettled([
+        apiFetch<CounterProductResponse[]>(`/products/counter?${query}`, { token }),
+        apiFetch<CounterSaleResponse[]>(`/products/sales/shift?${query}`, { token }),
+      ]);
+      if (!isMounted) return;
+      if (catalog.status === "fulfilled") {
+        const mapped = catalog.value.map((product) => ({
+          ...product,
+          category: product.description,
+          available: product.stock > 0,
+        }));
+        setProducts(mapped);
+        setSelectedProductId((current) =>
+          mapped.some((product) => product.id === current && product.available)
+            ? current
+            : mapped.find((product) => product.available)?.id || "",
+        );
+      } else {
+        setProducts([]);
       }
+      if (history.status === "fulfilled") setSalesHistory(history.value.map(toCounterSale));
+      if (catalog.status === "rejected" || history.status === "rejected") {
+        setError("No se pudo cargar el mostrador. Volvé a intentarlo.");
+      }
+      setLoadingSales(false);
     }
 
-    loadData();
-
+    void loadData();
     return () => {
       isMounted = false;
     };
-  }, [businessId, employeeId, token, employeeName]);
+  }, [businessId, token, refresh]);
 
-  const selectedProduct = products.find((p) => p.id === selectedProductId) || products[0];
+  const selectedProduct = products.find((product) => product.id === selectedProductId);
+  const cartTotal = cart.reduce(
+    (total, item) =>
+      total +
+      (products.find((product) => product.id === item.productId)?.price ?? 0) * item.quantity,
+    0,
+  );
 
-  const handleRegisterSale = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedProduct) return;
-    if (!selectedProduct.available) {
-      alert("El producto seleccionado se encuentra 'Sin stock'. No es posible registrar la venta.");
-      return;
-    }
+  function addToCart() {
+    if (!selectedProduct?.available) return;
+    const existing = cart.find((item) => item.productId === selectedProduct.id);
+    setCart(
+      existing
+        ? cart.map((item) =>
+            item === existing ? { ...item, quantity: item.quantity + quantity } : item,
+          )
+        : [...cart, { productId: selectedProduct.id, quantity }],
+    );
+    setQuantity(1);
+  }
 
-    const total = selectedProduct.price * quantity;
-    const now = new Date();
-    const timeStr = `${now.getHours().toString().padStart(2, "0")}:${now.getMinutes().toString().padStart(2, "0")}`;
-
+  async function handleRegisterSale(event: React.FormEvent) {
+    event.preventDefault();
+    if (!businessId || !token || !cart.length || saving) return;
+    setSaving(true);
+    setSuccessToast(null);
+    setError(null);
     try {
-      let createdId = "sale_" + Date.now();
-
-      if (token && businessId && employeeId) {
-        const payload = {
-          productId: selectedProduct.id,
+      const rows = await apiFetch<CounterSaleResponse[]>("/products/sales/cart", {
+        method: "POST",
+        body: JSON.stringify({
           businessId,
-          employeeId,
-          quantity,
-          unitPrice: selectedProduct.price,
-          total,
+          items: cart,
           paymentMethod,
           clientName: clientName.trim() || undefined,
-        };
-
-        const response = await apiFetch<any>("/products/sales", {
-          method: "POST",
-          body: JSON.stringify(payload),
-          token,
-        });
-        if (response?.id) {
-          createdId = response.id;
-        }
-      }
-
-      const newSale: CounterSale = {
-        id: createdId,
-        productId: selectedProduct.id,
-        productName: selectedProduct.name,
-        quantity,
-        unitPrice: selectedProduct.price,
-        total,
-        paymentMethod,
-        clientName: clientName.trim() || "Cliente de Mostrador",
-        timestamp: timeStr,
-        employeeName,
-      };
-
-      setSalesHistory((prev) => [newSale, ...prev]);
+        }),
+        token,
+      });
+      const total = rows.reduce((sum, sale) => sum + sale.total, 0);
+      setSalesHistory((previous) => [...rows.map(toCounterSale), ...previous]);
       setCurrentPage(1);
-      setLastSaleReceipt(newSale);
-      setSuccessToast(`¡Venta registrada con éxito! Total: $${total.toLocaleString("es-AR")}`);
-
+      setSuccessToast(`Venta registrada. Total: $${total.toLocaleString("es-AR")}`);
+      setCart([]);
       setClientName("");
-      setQuantity(1);
-
-      setTimeout(() => {
-        setSuccessToast(null);
-      }, 4000);
-    } catch (err: any) {
-      alert(`Error al registrar la venta: ${err?.message || "Error de conexión"}`);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "No se pudo registrar la venta.");
+    } finally {
+      setRefresh((previous) => previous + 1);
+      setSaving(false);
     }
-  };
+  }
 
   const filteredProducts = products.filter(
     (p) =>
@@ -299,15 +243,19 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
             <p className="text-sm font-semibold">{successToast}</p>
           </div>
-          {lastSaleReceipt && (
-            <button
-              onClick={() => setLastSaleReceipt(null)}
-              className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 underline"
-            >
-              Cerrar
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setSuccessToast(null)}
+            className="text-xs font-semibold underline"
+          >
+            Cerrar
+          </button>
         </div>
+      )}
+      {error && (
+        <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-700">
+          {error}
+        </p>
       )}
 
       {/* Main Grid: Form + Product Quick Selector */}
@@ -394,17 +342,47 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
                 </div>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Total a Cobrar
-                </label>
-                <div className="h-[46px] flex items-center justify-center bg-blue-50 border border-blue-200 rounded-xl text-blue-900 font-extrabold text-lg">
-                  $
-                  {selectedProduct
-                    ? (selectedProduct.price * quantity).toLocaleString("es-AR")
-                    : "0"}
+              <button
+                type="button"
+                onClick={addToCart}
+                disabled={!selectedProduct?.available || saving}
+                className="self-end rounded-xl border border-blue-600 px-3 py-2.5 text-sm font-semibold text-blue-700 disabled:opacity-50"
+              >
+                Agregar al carrito
+              </button>
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-slate-200 p-3">
+              <h3 className="font-semibold text-slate-800">Carrito</h3>
+              {!cart.length && (
+                <p className="text-sm text-slate-500">Agregá un producto para empezar.</p>
+              )}
+              {cart.map((item) => (
+                <div
+                  key={item.productId}
+                  className="flex items-center justify-between gap-2 text-sm"
+                >
+                  <span>
+                    {item.quantity} ×{" "}
+                    {products.find((product) => product.id === item.productId)?.name || "Producto"}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    className="text-rose-700 underline"
+                    onClick={() =>
+                      setCart((previous) =>
+                        previous.filter((line) => line.productId !== item.productId),
+                      )
+                    }
+                  >
+                    Quitar
+                  </button>
                 </div>
-              </div>
+              ))}
+              <p className="font-bold text-slate-800">
+                Total: ${cartTotal.toLocaleString("es-AR")}
+              </p>
             </div>
 
             {/* Payment Method */}
@@ -469,11 +447,11 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
 
             <button
               type="submit"
-              disabled={!selectedProduct || !selectedProduct.available}
+              disabled={!cart.length || saving || loadingSales || !token}
               className="w-full py-3.5 px-4 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold rounded-xl shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
             >
               <PackageCheck className="w-5 h-5" />
-              <span>Registrar Venta de Mostrador</span>
+              <span>{saving ? "Registrando..." : "Registrar venta"}</span>
             </button>
           </form>
         </div>
@@ -484,9 +462,14 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-4">
               <div>
                 <h3 className="text-lg font-bold text-slate-800">Catálogo de Mostrador</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Haz clic en un producto para cargarlo en el formulario de venta inmediata.
-                </p>
+                {user?.role === "owner" && (
+                  <Link
+                    className="text-sm font-medium text-blue-700 underline"
+                    href="/dashboard/catalogo?seccion=productos"
+                  >
+                    Administrar inventario
+                  </Link>
+                )}
               </div>
               <div className="relative w-full sm:w-56">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -501,6 +484,9 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
             </div>
 
             <div className="divide-y divide-slate-100 max-h-[380px] overflow-y-auto custom-scrollbar">
+              {!loadingSales && !filteredProducts.length && (
+                <p className="py-4 text-sm text-slate-500">No hay productos para mostrar.</p>
+              )}
               {filteredProducts.map((p) => {
                 const isSelected = selectedProductId === p.id;
                 return (
