@@ -29,7 +29,8 @@ export function BookingCalendar({
   accent: string;
   accentText?: string;
 }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const today = dateKey(now.getFullYear(), now.getMonth(), now.getDate());
   const [visibleMonth, setVisibleMonth] = useState(() => (value || today).slice(0, 7));
   const [year, monthNumber] = visibleMonth.split("-").map(Number);
   const month = monthNumber - 1;
