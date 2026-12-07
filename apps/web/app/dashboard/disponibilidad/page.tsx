@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { CalendarX, Clock, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { apiFetch } from "@/lib/api";
@@ -37,10 +38,25 @@ export default function DisponibilidadPage() {
     return <p className="text-sm text-slate-600">No hay un negocio asociado a tu cuenta.</p>;
   }
 
-  return <ProfessionalSchedules key={businessId} businessId={businessId} token={token} />;
+  return (
+    <ProfessionalSchedules
+      key={businessId}
+      businessId={businessId}
+      token={token}
+      canManageSalon={user.role === "owner" || user.role === "superadmin"}
+    />
+  );
 }
 
-function ProfessionalSchedules({ businessId, token }: { businessId: string; token: string }) {
+function ProfessionalSchedules({
+  businessId,
+  token,
+  canManageSalon,
+}: {
+  businessId: string;
+  token: string;
+  canManageSalon: boolean;
+}) {
   const [professionals, setProfessionals] = useState<Professional[]>();
   const [selectedId, setSelectedId] = useState("");
   const [staffError, setStaffError] = useState(false);
@@ -64,7 +80,20 @@ function ProfessionalSchedules({ businessId, token }: { businessId: string; toke
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h1 className="text-2xl font-bold text-slate-800">Disponibilidad</h1>
+        <div>
+          <h1 className="text-2xl font-bold text-slate-800">Disponibilidad</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Las franjas de cada profesional deben quedar dentro del horario de atención.
+          </p>
+          {canManageSalon && (
+            <Link
+              href="/dashboard/perfil"
+              className="mt-2 inline-block text-sm font-semibold text-blue-700 underline"
+            >
+              Editar apertura y cierre del salón
+            </Link>
+          )}
+        </div>
         {professionals && professionals.length > 1 ? (
           <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
             Profesional
@@ -313,7 +342,7 @@ function AvailabilityEditor({
                     onChange={(event) => {
                       const active = event.target.checked;
                       editDay(day.dayOfWeek, () =>
-                        active ? [{ startTime: "09:00", endTime: "18:00" }] : [],
+                        active ? [{ startTime: "", endTime: "" }] : [],
                       );
                     }}
                     className="accent-blue-600"
