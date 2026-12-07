@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
+import { Injectable, Logger, OnModuleInit, ServiceUnavailableException } from "@nestjs/common";
 import * as admin from "firebase-admin";
 import { existsSync, readFileSync } from "fs";
 import type { AuthUser } from "./auth.types";
@@ -49,7 +49,7 @@ export class FirebaseService implements OnModuleInit {
     return this.firebaseApp.firestore();
   }
 
-  async verifyIdToken(token: string): Promise<AuthUser> {
+  async verifyIdToken(token: string): Promise<AuthUser & { emailVerified: boolean }> {
     if (!this.firebaseApp) {
       throw new Error("Firebase is not configured");
     }
@@ -60,10 +60,31 @@ export class FirebaseService implements OnModuleInit {
     return {
       uid: decoded.uid,
       email: decoded.email ?? "",
+      emailVerified: decoded.email_verified === true,
       name: typeof decoded.name === "string" ? decoded.name : undefined,
       role: typeof customRole === "string" ? customRole : "user",
       tenantId: (decoded as { tenantId?: string }).tenantId,
     };
+  }
+
+  async prepareEmployeeInvitation(email: string): Promise<void> {
+    if (!this.firebaseApp) {
+      throw new ServiceUnavailableException("Las invitaciones requieren Firebase Auth.");
+    }
+
+    const auth = this.firebaseApp.auth();
+    try {
+      await auth.getUserByEmail(email);
+    } catch (error) {
+      if ((error as { code?: string }).code !== "auth/user-not-found") throw error;
+      try {
+        await auth.createUser({ email });
+      } catch (createError) {
+        if ((createError as { code?: string }).code !== "auth/email-already-exists") {
+          throw createError;
+        }
+      }
+    }
   }
 
   async setRole(uid: string, role: string, tenantId?: string): Promise<void> {

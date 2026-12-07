@@ -27,8 +27,8 @@ export class ProductsController {
   @Post("sales")
   @ApiBearerAuth()
   @ApiOperation({ summary: "Register a counter product sale (POS)" })
-  registerSale(@Body() createSaleDto: CreateProductSaleDto) {
-    return this.productsService.registerSale(createSaleDto);
+  registerSale(@Req() req: Request, @Body() createSaleDto: CreateProductSaleDto) {
+    return this.productsService.registerSale(req.user as AuthUser, createSaleDto);
   }
 
   @Get("sales/shift")
@@ -36,8 +36,12 @@ export class ProductsController {
   @ApiOperation({ summary: "Get shift sales for an employee" })
   @ApiQuery({ name: "employeeId", required: true, type: String })
   @ApiQuery({ name: "businessId", required: false, type: String })
-  getShiftSales(@Query("employeeId") employeeId: string, @Query("businessId") businessId?: string) {
-    return this.productsService.getShiftSales(employeeId, businessId);
+  getShiftSales(
+    @Req() req: Request,
+    @Query("employeeId") employeeId: string,
+    @Query("businessId") businessId?: string,
+  ) {
+    return this.productsService.getShiftSales(req.user as AuthUser, employeeId, businessId);
   }
 
   @Post()
@@ -67,6 +71,13 @@ export class ProductsController {
   ) {
     const user = req.user as AuthUser;
     return this.productsService.findAllByBusiness(user.uid, businessId, includeTrashed === "true");
+  }
+
+  @Get("counter")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "List products and stock for counter sales" })
+  findCounter(@Req() req: Request, @Query("businessId") businessId: string) {
+    return this.productsService.findCounterProducts(req.user as AuthUser, businessId);
   }
 
   @Get(":id")

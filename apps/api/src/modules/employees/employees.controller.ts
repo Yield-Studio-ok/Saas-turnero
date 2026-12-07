@@ -60,6 +60,12 @@ export class EmployeesController {
     const user = req.user as AuthUser;
     return this.employeesService.remove(user.uid, id);
   }
+  @Post(":id/invite")
+  @ApiOperation({ summary: "Prepare an employee account for email invitation" })
+  invite(@Req() req: Request, @Param("id") id: string) {
+    return this.employeesService.invite((req.user as AuthUser).uid, id);
+  }
+
   @Post(":id/shift")
   @ApiOperation({ summary: "Clock in or out for a shift" })
   toggleShift(@Req() req: Request, @Param("id") id: string) {

@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { apiFetch } from "@/lib/api";
+import { auth } from "@/lib/firebase";
+import { sendPasswordResetEmail } from "firebase/auth";
 import { Users, Plus, Mail, Phone, Clock, Sparkles, AlertCircle } from "lucide-react";
 import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
 
@@ -157,6 +159,19 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
     }, "No se pudo eliminar el empleado.");
   };
 
+  const handleInvite = (id: string) => {
+    void runMutation(async () => {
+      const { email } = await apiFetch<{ email: string }>(`/employees/${id}/invite`, {
+        method: "POST",
+        token,
+      });
+      await sendPasswordResetEmail(auth, email, {
+        url: new URL("/login?employee=1", window.location.origin).href,
+      });
+      triggerNotification(`Invitación enviada a ${email}.`);
+    }, "No se pudo enviar la invitación.");
+  };
+
   const handleToggleShift = (id: string) => {
     void runMutation(async () => {
       await apiFetch(`/employees/${id}/shift`, { method: "POST", token });
@@ -186,7 +201,7 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
         <div>
           <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Gestión de Empleados</h2>
           <p className="text-slate-500 text-sm mt-0.5">
-            Administra a tu equipo de trabajo y asígnales accesos mediante su cuenta de Gmail.
+            Administrá tu equipo e invitá a cada persona con su correo.
           </p>
         </div>
         <button
@@ -228,7 +243,7 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
             <Users className="w-12 h-12 mx-auto stroke-1 text-slate-300 mb-3" />
             <p className="font-medium text-slate-600">No hay empleados registrados</p>
             <p className="text-sm text-slate-400 mt-1">
-              Agrega a tus profesionales vinculando su cuenta de Gmail para darles acceso.
+              Agregá a tus profesionales para poder invitarlos al equipo.
             </p>
           </div>
         ) : (
@@ -239,7 +254,7 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
                   Profesional
                 </th>
                 <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Gmail / Acceso
+                  Correo de acceso
                 </th>
                 <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
                   Teléfono
@@ -273,7 +288,7 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
                       </span>
                     ) : (
                       <span className="text-xs text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
-                        Sin Gmail asignado
+                        Sin correo asignado
                       </span>
                     )}
                   </td>
@@ -301,6 +316,15 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
                     </button>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-right text-sm">
+                    {empleado.email && (
+                      <button
+                        type="button"
+                        onClick={() => handleInvite(empleado.id)}
+                        className="mr-4 font-medium text-blue-600 hover:text-blue-800"
+                      >
+                        Enviar invitación
+                      </button>
+                    )}
                     <button
                       onClick={() => handleOpenModal(empleado)}
                       className="text-blue-600 hover:text-blue-800 font-medium mr-4 transition cursor-pointer"
@@ -354,22 +378,21 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700">
-                  Gmail de Acceso (Google Account)
-                </label>
+                <label className="block text-sm font-medium text-slate-700">Correo de acceso</label>
                 <div className="relative mt-1">
                   <Mail className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
                   <input
                     type="email"
                     required
-                    placeholder="empleado@gmail.com"
+                    placeholder="empleado@ejemplo.com"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                     className="block w-full pl-9 rounded-xl border-slate-200 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2.5 text-sm"
                   />
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  El empleado utilizará este Gmail para iniciar sesión en el portal de empleados.
+                  El empleado puede usar Google o configurar su contraseña desde el correo de
+                  invitación.
                 </p>
               </div>
 
