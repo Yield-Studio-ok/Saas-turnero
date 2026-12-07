@@ -37,6 +37,7 @@ function ChatbotSession({ token, isEmployee }: { token: string; isEmployee: bool
   ]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [retryMessage, setRetryMessage] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
@@ -47,48 +48,40 @@ function ChatbotSession({ token, isEmployee }: { token: string; isEmployee: bool
     if (isOpen) {
       scrollToBottom();
     }
-  }, [messages, isOpen]);
+  }, [messages, isOpen, retryMessage]);
 
   const toggleChat = () => setIsOpen(!isOpen);
 
-  const sendMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!input.trim() || loading) return;
-
-    const userMessage = input.trim();
-    const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
-    setMessages((prev) => [...prev, { role: "user", text: userMessage, time: nowTime }]);
-    setInput("");
+  const requestReply = async (message: string) => {
+    if (loading) return;
+    setRetryMessage(null);
     setLoading(true);
-
     try {
       const data = await apiFetch<{ reply: string }>("/chatbot/ask", {
         method: "POST",
         token,
-        body: JSON.stringify({ message: userMessage }),
+        body: JSON.stringify({ message }),
+        signal: AbortSignal.timeout(10_000),
       });
-      const botTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "bot",
-          text: data.reply || "No tengo una respuesta en este momento.",
-          time: botTime,
-        },
-      ]);
+      if (!data.reply?.trim()) throw new Error("Respuesta vacía");
+      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      setMessages((prev) => [...prev, { role: "bot", text: data.reply, time }]);
     } catch {
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "bot",
-          text: "Lo siento, tuve un problema al procesar tu consulta. Inténtalo de nuevo más tarde.",
-          time: nowTime,
-        },
-      ]);
+      setRetryMessage(message);
     } finally {
       setLoading(false);
     }
+  };
+
+  const sendMessage = (e: React.FormEvent) => {
+    e.preventDefault();
+    const message = input.trim();
+    if (!message || loading) return;
+
+    const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    setMessages((prev) => [...prev, { role: "user", text: message, time }]);
+    setInput("");
+    void requestReply(message);
   };
 
   return (
@@ -162,7 +155,11 @@ function ChatbotSession({ token, isEmployee }: { token: string; isEmployee: bool
               </div>
             ))}
             {loading && (
-              <div className="flex gap-2 max-w-[85%] self-start">
+              <div
+                role="status"
+                aria-label="Consultando al asistente"
+                className="flex gap-2 max-w-[85%] self-start"
+              >
                 <div className="w-6 h-6 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center shrink-0">
                   <Bot className="w-3.5 h-3.5" />
                 </div>
@@ -171,6 +168,21 @@ function ChatbotSession({ token, isEmployee }: { token: string; isEmployee: bool
                   <span className="w-1.5 h-1.5 bg-blue-600 rounded-full animate-bounce [animation-delay:-0.15s]" />
                   <span className="w-1.5 h-1.5 bg-blue-600 rounded-full animate-bounce" />
                 </div>
+              </div>
+            )}
+            {retryMessage && (
+              <div
+                role="alert"
+                className="max-w-[85%] self-start rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-800"
+              >
+                <p>No pudimos obtener una respuesta.</p>
+                <button
+                  type="button"
+                  onClick={() => void requestReply(retryMessage)}
+                  className="mt-1 min-h-11 text-sm font-semibold text-blue-700 underline"
+                >
+                  Reintentar consulta
+                </button>
               </div>
             )}
             <div ref={messagesEndRef} />

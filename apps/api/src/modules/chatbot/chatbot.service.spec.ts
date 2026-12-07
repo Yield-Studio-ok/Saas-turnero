@@ -173,6 +173,30 @@ describe("ChatbotService", () => {
     expect(request?.body).not.toContain(employee.email);
   });
 
+  it.each([
+    [owner, "Turnos", "Catálogo"],
+    [employee, "Mis Turnos", "Disponibilidad"],
+  ])(
+    "reports an unavailable classifier and offers a next step for %p",
+    async (user, first, second) => {
+      process.env.GEMINI_API_KEY = "synthetic-gemini-key";
+      const provider = jest
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(
+          Response.json({ error: { message: "temporarily unavailable" } }, { status: 503 }),
+        );
+
+      const result = await service.ask("¿Cómo me organizo mejor?", user);
+
+      expect(provider).toHaveBeenCalledTimes(1);
+      expect(result.reply).toContain("Volvé a intentar");
+      expect(result.reply).toContain(first);
+      expect(result.reply).toContain(second);
+      expect(result.reply).not.toContain("temporarily unavailable");
+      expect(prisma.appointment.count).not.toHaveBeenCalled();
+    },
+  );
+
   it("uses role-specific fallback when Gemini fails or returns unsupported output", async () => {
     process.env.GEMINI_API_KEY = "synthetic-gemini-key";
     jest
