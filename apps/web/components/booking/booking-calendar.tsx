@@ -21,13 +21,13 @@ export function BookingCalendar({
   onChange,
   isDark,
   accent,
-  accentText = "#fff",
+  accentInk,
 }: {
   value: string;
   onChange: (date: string) => void;
   isDark: boolean;
-  accent: string;
-  accentText?: string;
+  accent: { backgroundColor: string; color: string };
+  accentInk: string;
 }) {
   const now = new Date();
   const today = dateKey(now.getFullYear(), now.getMonth(), now.getDate());
@@ -123,7 +123,7 @@ export function BookingCalendar({
                 aria-pressed={selected}
                 aria-label={dateLabel.format(Date.parse(date))}
                 onClick={() => chooseDate(date)}
-                style={selected ? { backgroundColor: accent, color: accentText } : undefined}
+                style={selected ? accent : undefined}
                 className={`relative min-h-11 rounded-lg border text-sm font-semibold disabled:border-transparent disabled:bg-transparent disabled:opacity-40 ${selected ? "border-transparent" : buttonStyle}`}
               >
                 {day}
@@ -131,7 +131,7 @@ export function BookingCalendar({
                   <span
                     aria-hidden="true"
                     className="absolute bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full"
-                    style={{ backgroundColor: accent }}
+                    style={{ backgroundColor: accentInk }}
                   />
                 )}
               </button>

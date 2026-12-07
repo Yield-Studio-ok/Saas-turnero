@@ -6,7 +6,12 @@ import { apiFetch } from "@/lib/api";
 import { Check, Shield, Sparkles, Palette, Crown, Lock } from "lucide-react";
 import { hasPlanAccess } from "@/lib/plan-utils";
 
-import { DEFAULT_BOOKING_THEME, type BookingTheme } from "@/lib/business-branding";
+import {
+  bookingAccentStyle,
+  bookingThemeForDisplay,
+  DEFAULT_BOOKING_THEME,
+  type BookingTheme,
+} from "@/lib/business-branding";
 import { AccountAvatar } from "@/components/profile/account-avatar";
 import {
   BusinessMediaSlot,
@@ -180,7 +185,13 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
         if (controller.signal.aborted) return;
         setBusiness(profile);
         setMedia(profile.media);
-        setBookingTheme({ ...DEFAULT_BOOKING_THEME, ...profile.bookingTheme });
+        const { primaryColor, backgroundColor } = bookingThemeForDisplay(profile.bookingTheme);
+        setBookingTheme({
+          ...DEFAULT_BOOKING_THEME,
+          ...profile.bookingTheme,
+          primaryColor,
+          backgroundColor,
+        });
         setFormData({
           nombre: profile.name,
           descripcion: profile.description ?? "",
@@ -247,6 +258,7 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
               slogan: bookingTheme.slogan,
               themeMode: bookingTheme.themeMode,
               primaryColor: bookingTheme.primaryColor,
+              backgroundColor: bookingTheme.backgroundColor,
             }),
           },
         }),
@@ -560,7 +572,7 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
                 Personalización Avanzada de Marca
               </h4>
               <p className="text-xs text-gray-500 mt-0.5">
-                Define el eslogan comercial, paleta de colores y estilo claro u oscuro.
+                Personalizá el fondo, el acento y el estilo de la reserva pública.
               </p>
             </div>
 
@@ -615,9 +627,7 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
 
               {/* Selector de Color de Acento */}
               <div className="md:col-span-2">
-                <label className="block text-xs font-semibold text-gray-700 mb-1.5">
-                  Color Principal de Marca (Botones y Selección)
-                </label>
+                <h5 className="mb-1.5 text-xs font-semibold text-gray-700">Color de acento</h5>
                 <div className="flex flex-wrap items-center gap-3">
                   {colorOptions.map((c) => (
                     <button
@@ -639,6 +649,7 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
                     <span className="text-xs text-gray-400">Personalizado:</span>
                     <input
                       type="color"
+                      aria-label="Color de acento personalizado"
                       disabled={!canCustomizeAdvanced}
                       value={bookingTheme.primaryColor}
                       onChange={(e) =>
@@ -649,6 +660,39 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
                   </div>
                 </div>
               </div>
+
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 md:col-span-2">
+                <label htmlFor="booking-background" className="text-xs font-semibold text-gray-700">
+                  Fondo de la reserva
+                </label>
+                <input
+                  id="booking-background"
+                  type="color"
+                  disabled={!canCustomizeAdvanced}
+                  value={
+                    bookingTheme.backgroundColor ??
+                    (bookingTheme.themeMode === "dark" ? "#020617" : "#f1f5f9")
+                  }
+                  onChange={(event) =>
+                    setBookingTheme((prev) => ({ ...prev, backgroundColor: event.target.value }))
+                  }
+                  className="size-11 cursor-pointer rounded-lg border border-gray-300 bg-white p-1 disabled:cursor-not-allowed"
+                />
+                <button
+                  type="button"
+                  disabled={!canCustomizeAdvanced}
+                  onClick={() =>
+                    setBookingTheme((prev) => ({
+                      ...prev,
+                      primaryColor: DEFAULT_BOOKING_THEME.primaryColor,
+                      backgroundColor: DEFAULT_BOOKING_THEME.backgroundColor,
+                    }))
+                  }
+                  className="min-h-11 rounded-lg px-2 text-xs font-semibold text-slate-700 underline disabled:opacity-60"
+                >
+                  Restaurar colores predeterminados
+                </button>
+              </div>
             </div>
           </div>
 
@@ -658,42 +702,49 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
               Vista Previa de tu Portada en /book/{businessId}
             </span>
             <div
-              className={`rounded-xl overflow-hidden border shadow-sm transition ${
-                bookingTheme.themeMode === "dark"
-                  ? "bg-slate-900 text-white border-slate-800"
-                  : "bg-white text-slate-900 border-slate-200"
-              }`}
+              style={{ backgroundColor: bookingTheme.backgroundColor ?? undefined }}
+              className={`rounded-xl p-3 ${bookingTheme.themeMode === "dark" ? "bg-slate-950" : "bg-slate-100"}`}
             >
-              <div className="h-28 relative overflow-hidden bg-slate-800">
-                <img
-                  src={coverSrc}
-                  alt="Portada del negocio"
-                  className="w-full h-full object-cover opacity-85"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-              </div>
-              <div className="p-4 pt-0 relative flex items-start gap-4">
-                <img
-                  src={logoSrc}
-                  alt="Logotipo del negocio"
-                  className="w-16 h-16 rounded-2xl object-cover border-3 border-white shadow-md -mt-8 relative z-10 bg-white"
-                />
-                <div className="flex-1 pt-2">
-                  <h4 className="font-bold text-base leading-tight">
-                    {formData.nombre || "Mi Local"}
-                  </h4>
-                  <p className="text-xs text-gray-500 line-clamp-1 mt-0.5">
-                    {bookingTheme.slogan || "Servicios profesionales y atención personalizada."}
-                  </p>
+              <div
+                className={`rounded-xl overflow-hidden border shadow-sm transition ${
+                  bookingTheme.themeMode === "dark"
+                    ? "bg-slate-900 text-white border-slate-800"
+                    : "bg-white text-slate-900 border-slate-200"
+                }`}
+              >
+                <div className="h-28 relative overflow-hidden bg-slate-800">
+                  <img
+                    src={coverSrc}
+                    alt="Portada del negocio"
+                    className="w-full h-full object-cover opacity-85"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
                 </div>
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    style={{ backgroundColor: bookingTheme.primaryColor }}
-                    className="px-3.5 py-1.5 rounded-lg text-white text-xs font-semibold shadow-xs"
-                  >
-                    Reservar Turno
-                  </button>
+                <div className="p-4 pt-0 relative flex items-start gap-4">
+                  <img
+                    src={logoSrc}
+                    alt="Logotipo del negocio"
+                    className="w-16 h-16 rounded-2xl object-cover border-3 border-white shadow-md -mt-8 relative z-10 bg-white"
+                  />
+                  <div className="flex-1 pt-2">
+                    <h4 className="font-bold text-base leading-tight">
+                      {formData.nombre || "Mi Local"}
+                    </h4>
+                    <p
+                      className={`mt-0.5 line-clamp-1 text-xs ${bookingTheme.themeMode === "dark" ? "text-slate-300" : "text-gray-600"}`}
+                    >
+                      {bookingTheme.slogan || "Servicios profesionales y atención personalizada."}
+                    </p>
+                  </div>
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      style={bookingAccentStyle(bookingTheme.primaryColor).fill}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xs"
+                    >
+                      Reservar Turno
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

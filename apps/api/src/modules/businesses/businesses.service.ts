@@ -677,11 +677,23 @@ export class BusinessesService {
     const theme = themeFields(business.bookingTheme);
     const canCustomize = user.role === "superadmin" || business.plan !== SubscriptionPlan.BASIC;
 
+    if (
+      !canCustomize &&
+      (bookingTheme?.primaryColor || bookingTheme?.backgroundColor !== undefined)
+    ) {
+      throw new ForbiddenException(
+        "El fondo y el color de acento requieren un plan Pro o Premium.",
+      );
+    }
+
     if (bookingTheme?.logoUrl) theme.logoUrl = bookingTheme.logoUrl;
     if (bookingTheme?.bannerUrl) theme.bannerUrl = bookingTheme.bannerUrl;
     if (canCustomize && bookingTheme) {
       if (bookingTheme.slogan != null) theme.slogan = bookingTheme.slogan;
       if (bookingTheme.primaryColor) theme.primaryColor = bookingTheme.primaryColor;
+      if (bookingTheme.backgroundColor !== undefined) {
+        theme.backgroundColor = bookingTheme.backgroundColor;
+      }
       if (bookingTheme.themeMode) theme.themeMode = bookingTheme.themeMode;
     }
 
