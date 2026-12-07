@@ -179,6 +179,9 @@ export function PublicLanding({
     return initialServices.find((s) => s.id === selectedServiceId) || null;
   }, [initialServices, selectedServiceId]);
 
+  const hasSelectedProfessional = Boolean(selectedEmployeeId && selectedEmployeeId !== "general");
+  const nextBookingStep = hasSelectedProfessional ? "Elegir fecha y horario" : "Elegir profesional";
+
   const handleProceedBooking = () => {
     if (!selectedService) return;
     const businessId = local.id || local.slug;
@@ -187,7 +190,7 @@ export function PublicLanding({
       query.set("employeeId", selectedEmployeeId);
     }
     captureEvent("booking_step", {
-      action: "select_date_time",
+      action: hasSelectedProfessional ? "select_date_time" : "select_employee",
       localId: businessId,
       serviceId: selectedService.id,
       serviceName: selectedService.name,
@@ -632,7 +635,7 @@ export function PublicLanding({
                     onClick={handleProceedBooking}
                     className="w-full bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold py-3.5 px-4 rounded-xl shadow-md shadow-blue-600/25 flex items-center justify-center gap-2 text-sm transition-all cursor-pointer"
                   >
-                    <span>Elegir Fecha y Horario</span>
+                    <span>{nextBookingStep}</span>
                     <ArrowRightIcon className="w-4 h-4" />
                   </button>
 
@@ -711,7 +714,7 @@ export function PublicLanding({
                 onClick={handleProceedBooking}
                 className="w-full bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold py-3 px-4 rounded-xl shadow-md shadow-blue-600/25 flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
-                <span>Elegir fecha y horario</span>
+                <span>{nextBookingStep}</span>
                 <ArrowRightIcon className="w-4 h-4" />
               </button>
             </div>

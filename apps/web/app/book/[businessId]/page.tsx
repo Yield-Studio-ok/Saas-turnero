@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { BookingCalendar } from "@/components/booking/booking-calendar";
 import { RewardCatalog, type Reward } from "@/components/rewards/reward-program";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -598,38 +599,31 @@ export default function BookAppointmentPage() {
                 <h2 className="text-xl font-bold">3. Elige Fecha y Horario</h2>
               </div>
 
-              <div>
-                <label
-                  htmlFor="booking-date"
-                  className="block text-xs font-semibold uppercase tracking-wider mb-2"
-                >
-                  Selecciona el día
-                </label>
-                <input
-                  id="booking-date"
-                  type="date"
-                  value={selectedDate}
-                  min={new Date().toISOString().split("T")[0]}
-                  onChange={(e) => {
-                    setSelectedDate(e.target.value);
-                    setSelectedTime(null);
-                    setAvailableSlots([]);
-                    setBookingError("");
-                    resumeTime.current = null;
-                  }}
-                  className={`w-full p-3 rounded-xl border text-sm font-medium transition focus:outline-none ${
-                    isDark
-                      ? "bg-slate-800 border-slate-700 text-white"
-                      : "bg-white border-slate-300 text-slate-900"
-                  }`}
-                />
-              </div>
+              <BookingCalendar
+                value={selectedDate}
+                isDark={isDark}
+                accent={theme.primaryColor}
+                onChange={(date) => {
+                  if (date === selectedDate) return;
+                  setSelectedDate(date);
+                  setSelectedTime(null);
+                  setAvailableSlots([]);
+                  setBookingError("");
+                  resumeTime.current = null;
+                }}
+              />
 
               {selectedDate && (
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider mb-2.5">
-                    Horarios Disponibles para {selectedDate}
-                  </label>
+                  <h3 className="mb-2.5 text-sm font-semibold capitalize">
+                    Horarios para{" "}
+                    {new Intl.DateTimeFormat("es-AR", {
+                      weekday: "long",
+                      day: "numeric",
+                      month: "long",
+                      timeZone: "UTC",
+                    }).format(Date.parse(selectedDate))}
+                  </h3>
                   <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 max-h-56 overflow-y-auto p-1">
                     {slotsLoading ? (
                       <p role="status" className="col-span-full text-sm">
@@ -653,6 +647,7 @@ export default function BookAppointmentPage() {
                           <button
                             key={slot.startTime}
                             type="button"
+                            aria-pressed={isSlotSelected}
                             onClick={() => {
                               setSelectedTime(slot);
                               setBookingError("");
@@ -660,7 +655,7 @@ export default function BookAppointmentPage() {
                             style={{
                               backgroundColor: isSlotSelected ? theme.primaryColor : undefined,
                             }}
-                            className={`py-2 px-3 rounded-xl text-xs font-bold border transition text-center cursor-pointer ${
+                            className={`min-h-11 px-2 rounded-xl text-sm font-bold border transition text-center cursor-pointer ${
                               isSlotSelected
                                 ? "text-white border-transparent shadow-xs"
                                 : isDark
@@ -673,8 +668,8 @@ export default function BookAppointmentPage() {
                         );
                       })
                     ) : (
-                      <p className="col-span-3 text-sm text-slate-400 py-3">
-                        No hay turnos disponibles para este día. Prueba con otra fecha.
+                      <p className="col-span-full text-sm py-3">
+                        No hay turnos disponibles para este día. Probá con otra fecha.
                       </p>
                     )}
                   </div>
