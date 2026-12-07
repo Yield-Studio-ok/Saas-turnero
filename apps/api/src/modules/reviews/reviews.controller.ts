@@ -11,10 +11,18 @@ import { ApiTags, ApiOperation, ApiQuery } from "@nestjs/swagger";
 export class ReviewsController {
   constructor(private readonly reviewsService: ReviewsService) {}
 
-  @Public()
   @Post()
-  create(@Body() createReviewDto: CreateReviewDto) {
-    return this.reviewsService.create(createReviewDto);
+  create(@Req() req: Request, @Body() dto: CreateReviewDto) {
+    return this.reviewsService.create(dto, req.user);
+  }
+
+  @Get("eligible")
+  getEligible(
+    @Req() req: Request,
+    @Query("businessId") businessId: string,
+    @Query("appointmentId") appointmentId?: string,
+  ) {
+    return this.reviewsService.getEligible(req.user, businessId, appointmentId);
   }
 
   @Post("appointment")

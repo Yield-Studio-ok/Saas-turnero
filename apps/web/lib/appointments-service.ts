@@ -247,6 +247,8 @@ type ApiAppointment = {
   startTime: string;
   endTime: string;
   status: string;
+  expectedPaymentMethod?: string | null;
+  actualPaymentMethod?: string | null;
   customerName: string;
   customerPhone: string | null;
   customerEmail: string;
@@ -285,6 +287,8 @@ export class AppointmentsService {
       duration: appointment.service.duration,
       price: appointment.service.price,
       customerPhone: appointment.customerPhone ?? undefined,
+      expectedPaymentMethod: appointment.expectedPaymentMethod,
+      actualPaymentMethod: appointment.actualPaymentMethod,
       notes: appointment.notes ?? undefined,
     }));
   }
@@ -373,7 +377,7 @@ export class AppointmentsService {
    */
   static async complete(
     id: string,
-    payload: { status: string; paidAmount?: number; tip?: number },
+    payload: { status: string; paidAmount?: number; tip?: number; actualPaymentMethod?: string },
     token: string,
   ) {
     return apiFetch<{ id: string }>(`/appointments/${encodeURIComponent(id)}/complete`, {

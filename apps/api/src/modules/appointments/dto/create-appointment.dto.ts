@@ -1,6 +1,8 @@
-import { IsString, IsNotEmpty, IsOptional, IsNumber } from "class-validator";
+import { IsString, IsNotEmpty, IsOptional, IsNumber, IsIn } from "class-validator";
 import { Type } from "class-transformer";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+
+export const PAYMENT_METHODS = ["efectivo", "tarjeta", "transferencia"] as const;
 
 export class CreateAppointmentDto {
   @ApiPropertyOptional({ description: "Business ID" })
@@ -57,6 +59,11 @@ export class CreateAppointmentDto {
   @IsString()
   @IsOptional()
   notes?: string;
+
+  @ApiPropertyOptional({ enum: PAYMENT_METHODS })
+  @IsOptional()
+  @IsIn(PAYMENT_METHODS)
+  expectedPaymentMethod?: string;
 
   @ApiPropertyOptional({ description: "Status of the appointment", default: "confirmed" })
   @IsString()

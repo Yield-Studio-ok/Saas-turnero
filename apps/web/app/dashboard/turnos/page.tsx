@@ -43,6 +43,9 @@ const mapAppointmentToTurno = (appt: Appointment): Turno => {
             ? "completado"
             : "confirmado") as any,
     fecha: appt.date,
+    endTime: appt.endTime,
+    expectedPaymentMethod: appt.expectedPaymentMethod,
+    actualPaymentMethod: appt.actualPaymentMethod,
   };
 };
 
@@ -122,7 +125,7 @@ export default function TurnosPage() {
 
   const handleCompleteTurno = async (
     turnoId: number | string,
-    data: { paidAmount?: number; tip?: number },
+    data: { paidAmount?: number; tip?: number; actualPaymentMethod?: string },
   ) => {
     if (!token) return;
     setActionError("");
@@ -135,6 +138,7 @@ export default function TurnosPage() {
       refresh();
     } catch {
       setActionError("No pudimos completar el turno.");
+      throw new Error("No pudimos completar el turno.");
     }
   };
 

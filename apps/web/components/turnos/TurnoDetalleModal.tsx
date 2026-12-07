@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import AlertDialog from "@/components/ui/AlertDialog";
 import { Star } from "lucide-react";
+import { paymentLabel, salonAppointmentEnded, salonPaymentMethods } from "@/lib/salon-payment";
 import { useAuth } from "@/lib/auth-context";
 import { calculateEndTime } from "@/lib/appointments-service";
 import { apiFetch } from "@/lib/api";
@@ -34,6 +35,9 @@ export interface Turno {
   precio?: number;
   estado?: "confirmado" | "pendiente" | "completado" | "cancelado";
   metodoPago?: string;
+  expectedPaymentMethod?: string | null;
+  actualPaymentMethod?: string | null;
+  endTime?: string;
   fecha?: string;
   notas?: string;
 }
@@ -45,7 +49,7 @@ interface TurnoDetalleModalProps {
   onRescheduled?: () => void;
   onCompleteTurno?: (
     turnoId: number | string,
-    data: { paidAmount?: number; tip?: number },
+    data: { paidAmount?: number; tip?: number; actualPaymentMethod?: string },
   ) => void | Promise<void>;
 }
 
@@ -79,13 +83,15 @@ export default function TurnoDetalleModal({
   onCompleteTurno,
   onRescheduled,
 }: TurnoDetalleModalProps) {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const [rescheduling, setRescheduling] = useState(false);
   const [rescheduleError, setRescheduleError] = useState("");
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isCompleteOpen, setIsCompleteOpen] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
   const [paidAmount, setPaidAmount] = useState<string>("");
+  const [actualPaymentMethod, setActualPaymentMethod] = useState("efectivo");
+  const [completionError, setCompletionError] = useState("");
   const [tip, setTip] = useState<string>("");
   const [isCancelling, setIsCancelling] = useState(false);
 
@@ -158,14 +164,29 @@ export default function TurnoDetalleModal({
     if (!onCompleteTurno || !turno) return;
     try {
       setIsCompleting(true);
+      setCompletionError("");
+      if (
+        paidAmount.trim() === "" ||
+        !Number.isFinite(Number(paidAmount)) ||
+        Number(paidAmount) < 0 ||
+        (tip !== "" && (!Number.isFinite(Number(tip)) || Number(tip) < 0))
+      ) {
+        throw new Error("Ingresá un monto cobrado válido.");
+      }
+      await onCompleteTurno(turno.id, {
+        paidAmount: Number(paidAmount),
+        tip: tip === "" ? undefined : Number(tip),
+        actualPaymentMethod,
+      });
 
       // Enviar reseña/calificación del cliente a la base de datos
       try {
         const clientData = getClienteDatos(turno.cliente);
         await apiFetch("/reviews/customer", {
           method: "POST",
+          token: token || undefined,
           body: JSON.stringify({
-            businessId: "demo-tenant",
+            businessId: user?.tenantId,
             employeeId: turno.empleadoId?.toString(),
             customerName: clientData.nombre,
             customerEmail: clientData.email,
@@ -180,15 +201,9 @@ export default function TurnoDetalleModal({
         console.error("Error rating customer:", rateErr);
       }
 
-      await Promise.resolve(
-        onCompleteTurno(turno.id, {
-          paidAmount: Number(paidAmount) || undefined,
-          tip: Number(tip) || undefined,
-        }),
-      );
       setIsCompleteOpen(false);
     } catch (error) {
-      console.error("Error al completar el turno:", error);
+      setCompletionError(error instanceof Error ? error.message : "No se pudo completar el turno.");
     } finally {
       setIsCompleting(false);
     }
@@ -549,10 +564,16 @@ export default function TurnoDetalleModal({
                     <span>Pago</span>
                   </div>
                   <div className="font-semibold text-gray-900 text-sm">
-                    {turno.metodoPago || "En el local"}
+                    {paymentLabel(turno.actualPaymentMethod ?? turno.expectedPaymentMethod) ||
+                      turno.metodoPago ||
+                      "En el local"}
                   </div>
                   <div className="text-xs text-gray-500 mt-0.5">
-                    {estado === "cancelado" ? "Cancelado" : "Pendiente de cobro"}
+                    {estado === "cancelado"
+                      ? "Cancelado"
+                      : estado === "completado"
+                        ? "Visita completada"
+                        : "Medio previsto"}
                   </div>
                 </div>
               </div>
@@ -651,6 +672,22 @@ export default function TurnoDetalleModal({
             </div>
 
             <div className="flex items-center gap-2">
+              {onCompleteTurno &&
+                ["confirmado", "pendiente"].includes(estado) &&
+                salonAppointmentEnded(turno.fecha, turno.endTime) && (
+                  <button
+                    type="button"
+                    className="rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white"
+                    onClick={() => {
+                      setPaidAmount(turno.precio?.toString() ?? "");
+                      setActualPaymentMethod(turno.expectedPaymentMethod || "efectivo");
+                      setCompletionError("");
+                      setIsCompleteOpen(true);
+                    }}
+                  >
+                    Completar visita
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={onClose}
@@ -703,6 +740,25 @@ export default function TurnoDetalleModal({
             </div>
           </div>
 
+          <label className="block space-y-1 text-sm">
+            <span className="font-semibold">Medio de pago real</span>
+            <select
+              className="w-full rounded-lg border border-slate-300 p-2"
+              value={actualPaymentMethod}
+              onChange={(event) => setActualPaymentMethod(event.target.value)}
+            >
+              {salonPaymentMethods.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {completionError && (
+            <p role="alert" className="text-sm text-rose-700">
+              {completionError}
+            </p>
+          )}
           <div className="border-t border-gray-200 pt-3 space-y-3">
             <span className="block text-xs font-bold uppercase tracking-wider text-slate-500">
               Calificación del Cliente
@@ -739,7 +795,6 @@ export default function TurnoDetalleModal({
                 {[
                   { value: "a_tiempo", label: "Puntual" },
                   { value: "tarde", label: "Llegó tarde" },
-                  { value: "no_asistio", label: "No asistió" },
                 ].map((opt) => (
                   <button
                     key={opt.value}

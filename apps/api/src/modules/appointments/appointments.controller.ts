@@ -19,10 +19,19 @@ import {
   ApiQuery,
   PickType,
 } from "@nestjs/swagger";
-import { IsInt, IsUUID, Min, IsNotEmpty, IsNumber, IsOptional, IsString } from "class-validator";
+import {
+  IsIn,
+  IsInt,
+  IsUUID,
+  Min,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+} from "class-validator";
 import type { Request } from "express";
 import { AppointmentsService } from "./appointments.service";
-import { CreateAppointmentDto } from "./dto/create-appointment.dto";
+import { CreateAppointmentDto, PAYMENT_METHODS } from "./dto/create-appointment.dto";
 import { CancelAppointmentDto } from "./dto/cancel-appointment.dto";
 import { Public } from "../auth/public.decorator";
 
@@ -33,11 +42,17 @@ export class CompleteAppointmentDto {
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   paidAmount?: number;
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   tip?: number;
+
+  @IsOptional()
+  @IsIn(PAYMENT_METHODS)
+  actualPaymentMethod?: string;
 }
 
 class CreateCustomerAppointmentDto extends PickType(CreateAppointmentDto, [
@@ -49,6 +64,7 @@ class CreateCustomerAppointmentDto extends PickType(CreateAppointmentDto, [
   "endTime",
   "customerPhone",
   "notes",
+  "expectedPaymentMethod",
 ] as const) {
   @IsOptional() @IsUUID() rewardId?: string;
   @IsOptional() @IsInt() @Min(1) quotedRewardCost?: number;

@@ -15,6 +15,8 @@ export interface Appointment {
   status: AppointmentStatus | string;
   redeemedRewardName?: string | null;
   redeemedPoints?: number;
+  expectedPaymentMethod?: string | null;
+  actualPaymentMethod?: string | null;
   customerName: string;
   customerPhone?: string;
   customerEmail?: string;

@@ -14,8 +14,7 @@ export class CreateReviewDto {
   @IsNotEmpty()
   businessId: string;
 
-  @IsOptional()
   @IsString()
   @IsNotEmpty()
-  appointmentId?: string;
+  appointmentId: string;
 }
