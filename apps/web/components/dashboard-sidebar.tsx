@@ -10,6 +10,8 @@ import {
   Store,
   TrendingUp,
   LogOut,
+  Moon,
+  Sun,
   ChevronRight,
   Clock,
   ShoppingBag,
@@ -44,7 +46,17 @@ const ownerItems = [
   { name: "Legal", href: "/dashboard/legal", icon: BookOpen },
 ];
 
-export function DashboardSidebar({ onClose }: { onClose?: () => void } = {}) {
+export type DashboardTheme = "light" | "dark";
+
+export function DashboardSidebar({
+  theme,
+  onToggleTheme,
+  onClose,
+}: {
+  theme: DashboardTheme;
+  onToggleTheme: () => void;
+  onClose?: () => void;
+}) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const isEmployee = user?.role === "employee";
@@ -53,16 +65,16 @@ export function DashboardSidebar({ onClose }: { onClose?: () => void } = {}) {
   const currentNavItems = isEmployee ? employeeNavItems : navItems;
 
   return (
-    <aside className="w-full md:w-72 h-full min-h-0 bg-[#0F172A] text-slate-300 flex flex-col border-r border-slate-800 transition-all duration-300 print:hidden">
+    <aside className="w-full md:w-72 h-full min-h-0 bg-white text-slate-700 flex flex-col border-r border-slate-200 transition-all duration-300 print:hidden">
       {/* Brand Header */}
-      <div className="h-16 shrink-0 flex items-center justify-between px-6 border-b border-slate-800/60 bg-[#0B1120]">
+      <div className="h-16 shrink-0 flex items-center justify-between px-6 border-b border-slate-200 bg-slate-50">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold shadow-lg shadow-blue-500/20">
             T
           </div>
           <div>
-            <h2 className="text-lg font-bold text-white tracking-tight">Turnero</h2>
-            <p className="text-[10px] uppercase tracking-wider text-blue-400 font-semibold mt-0.5">
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight">Turnero</h2>
+            <p className="text-[10px] uppercase tracking-wider text-blue-700 font-semibold mt-0.5">
               {isEmployee ? "Portal Empleado" : "Workspace"}
             </p>
           </div>
@@ -71,7 +83,7 @@ export function DashboardSidebar({ onClose }: { onClose?: () => void } = {}) {
           <button
             type="button"
             onClick={onClose}
-            className="md:hidden p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition"
+            className="md:hidden p-1.5 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition"
             aria-label="Cerrar menú"
           >
             <X className="w-5 h-5" />
@@ -96,13 +108,13 @@ export function DashboardSidebar({ onClose }: { onClose?: () => void } = {}) {
               onClick={() => onClose?.()}
               className={`group flex items-center justify-between px-3 py-2.5 rounded-xl transition-all duration-200 ${
                 isActive
-                  ? "bg-blue-600/10 text-blue-400 font-medium"
-                  : "hover:bg-slate-800/50 hover:text-slate-100"
+                  ? "bg-blue-50 text-blue-700 font-medium"
+                  : "hover:bg-slate-100 hover:text-slate-900"
               }`}
             >
               <div className="flex items-center gap-3">
                 <Icon
-                  className={`w-5 h-5 transition-colors ${isActive ? "text-blue-500" : "text-slate-400 group-hover:text-slate-200"}`}
+                  className={`w-5 h-5 transition-colors ${isActive ? "text-blue-500" : "text-slate-600"}`}
                 />
                 <span>{item.name}</span>
               </div>
@@ -124,11 +136,11 @@ export function DashboardSidebar({ onClose }: { onClose?: () => void } = {}) {
                   key={item.href}
                   href={item.href}
                   onClick={() => onClose?.()}
-                  className={`group flex items-center justify-between px-3 py-2.5 rounded-xl transition-all duration-200 ${isActive ? "bg-blue-600/10 text-blue-400 font-medium" : "hover:bg-slate-800/50 hover:text-slate-100"}`}
+                  className={`group flex items-center justify-between px-3 py-2.5 rounded-xl transition-all duration-200 ${isActive ? "bg-blue-50 text-blue-700 font-medium" : "hover:bg-slate-100 hover:text-slate-900"}`}
                 >
                   <div className="flex items-center gap-3">
                     <Icon
-                      className={`w-5 h-5 transition-colors ${isActive ? "text-blue-500" : "text-slate-400 group-hover:text-slate-200"}`}
+                      className={`w-5 h-5 transition-colors ${isActive ? "text-blue-500" : "text-slate-600"}`}
                     />
                     <span>{item.name}</span>
                   </div>
@@ -141,13 +153,27 @@ export function DashboardSidebar({ onClose }: { onClose?: () => void } = {}) {
       </nav>
 
       {/* Footer / User Profile */}
-      <div className="p-4 shrink-0 border-t border-slate-800/60 bg-[#0B1120]/50">
+      <div className="p-4 shrink-0 border-t border-slate-200 bg-slate-50">
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          aria-label="Tema oscuro"
+          aria-pressed={theme === "dark"}
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-slate-700 hover:bg-slate-100 transition-colors"
+        >
+          {theme === "dark" ? (
+            <Moon aria-hidden="true" className="size-5" />
+          ) : (
+            <Sun aria-hidden="true" className="size-5" />
+          )}
+          <span className="font-medium">{theme === "dark" ? "Modo oscuro" : "Modo claro"}</span>
+        </button>
         <button
           onClick={() => {
             onClose?.();
             logout();
           }}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-slate-400 hover:text-white hover:bg-slate-800 transition-all duration-200 cursor-pointer"
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-all duration-200 cursor-pointer"
         >
           <LogOut className="w-5 h-5" />
           <span className="font-medium">Cerrar Sesion</span>

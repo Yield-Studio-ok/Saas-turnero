@@ -2,10 +2,11 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { DashboardSidebar } from "@/components/dashboard-sidebar";
+import { DashboardSidebar, type DashboardTheme } from "@/components/dashboard-sidebar";
 import Chatbot from "../../components/Chatbot";
 import { ProtectedRoute } from "@/components/protected-route";
 import { useAuth } from "@/lib/auth-context";
+import "./dashboard-theme.css";
 
 interface NotificationItem {
   id: string;
@@ -14,6 +15,8 @@ interface NotificationItem {
   time: string;
   read: boolean;
 }
+
+const DASHBOARD_THEME_KEY = "turnero.dashboard.theme";
 
 const INITIAL_NOTIFICATIONS: NotificationItem[] = [
   {
@@ -49,6 +52,7 @@ const INITIAL_NOTIFICATIONS: NotificationItem[] = [
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const router = useRouter();
+  const [theme, setTheme] = useState<DashboardTheme>("light");
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -107,6 +111,24 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     };
   }, [isMobileMenuOpen]);
 
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(DASHBOARD_THEME_KEY) === "dark") setTheme("dark");
+    } catch {
+      // Storage can be unavailable in private browsing contexts.
+    }
+  }, []);
+
+  function toggleTheme() {
+    const nextTheme = theme === "dark" ? "light" : "dark";
+    setTheme(nextTheme);
+    try {
+      window.localStorage.setItem(DASHBOARD_THEME_KEY, nextTheme);
+    } catch {
+      // The selected theme still applies for the current visit.
+    }
+  }
+
   const handleLogout = async () => {
     try {
       await logout();
@@ -137,10 +159,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <ProtectedRoute>
-      <div className="min-h-screen flex bg-slate-50 print:bg-white print:block">
+      <div
+        data-dashboard-theme={theme}
+        className="min-h-screen flex bg-slate-50 print:bg-white print:block"
+      >
         {/* Desktop Sidebar (visible on md+, hidden on mobile) */}
         <div className="hidden md:flex md:sticky md:top-0 md:h-dvh print:hidden">
-          <DashboardSidebar />
+          <DashboardSidebar theme={theme} onToggleTheme={toggleTheme} />
         </div>
 
         {/* Mobile Slide-over Drawer */}
@@ -159,9 +184,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               role="dialog"
               aria-modal="true"
               aria-label="Navegación del dashboard"
-              className="relative flex w-72 max-w-[calc(100%-2rem)] min-w-0 bg-[#0F172A] z-10 shadow-2xl h-dvh animate-in slide-in-from-left duration-200"
+              className="relative flex w-72 max-w-[calc(100%-2rem)] min-w-0 bg-white z-10 shadow-2xl h-dvh animate-in slide-in-from-left duration-200"
             >
-              <DashboardSidebar onClose={() => setIsMobileMenuOpen(false)} />
+              <DashboardSidebar
+                theme={theme}
+                onToggleTheme={toggleTheme}
+                onClose={() => setIsMobileMenuOpen(false)}
+              />
             </div>
           </div>
         )}
