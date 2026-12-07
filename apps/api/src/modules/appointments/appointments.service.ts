@@ -16,6 +16,7 @@ import {
   isTimeRange,
   timeToMinutes,
 } from "../../utils/availability.engine";
+import { clipToSalonHours, getSalonHours } from "../../utils/salon-hours";
 import { lockEmployeeSchedule } from "../../utils/employee-schedule-lock";
 import type { AuthUser } from "../auth/auth.types";
 
@@ -115,7 +116,7 @@ export class AppointmentsService {
     dayOfWeek: number,
     excludeAppointmentId?: string,
   ) {
-    const [workingHours, appointments, blocks] = await Promise.all([
+    const [workingHours, appointments, blocks, salonHours] = await Promise.all([
       db.schedule.findMany({
         where: { businessId, employeeId, dayOfWeek },
         select: TIME_RANGE_FIELDS,
@@ -134,8 +135,9 @@ export class AppointmentsService {
         where: { businessId, employeeId, date },
         select: TIME_RANGE_FIELDS,
       }),
+      getSalonHours(db, businessId),
     ]);
-    return { workingHours, appointments, blocks };
+    return { workingHours: clipToSalonHours(workingHours, salonHours), appointments, blocks };
   }
 
   private async getBookableService(

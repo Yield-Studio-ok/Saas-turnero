@@ -294,6 +294,36 @@ describe("Appointments", () => {
       expect(mockPrisma.appointment.create).not.toHaveBeenCalled();
     });
 
+    it("offers the owner's extension and applies salon closing to both write routes", async () => {
+      mockPrisma.business.findUnique.mockResolvedValue({
+        id: "biz-1",
+        openingTime: "10:00",
+        closingTime: "23:00",
+      });
+      mockPrisma.service.findUnique.mockResolvedValue({ duration: 30 });
+      mockPrisma.schedule.findMany.mockResolvedValue([{ startTime: "14:00", endTime: "22:00" }]);
+      const extended = { ...dto, startTime: "21:30", endTime: "22:00" };
+      const slots = await service.getAvailableSlots(
+        extended.date,
+        extended.employeeId,
+        extended.serviceId,
+      );
+      expect(slots).toContainEqual({ startTime: "21:30", endTime: "22:00" });
+      await expect(service.createAppointment(extended)).resolves.toMatchObject({
+        startTime: "21:30",
+      });
+      await expect(service.createStaffAppointment(owner, extended)).resolves.toMatchObject({
+        startTime: "21:30",
+      });
+
+      mockPrisma.schedule.findMany.mockResolvedValue([{ startTime: "14:00", endTime: "24:00" }]);
+      const afterClose = { ...dto, startTime: "22:45", endTime: "23:15" };
+      await expect(service.createAppointment(afterClose)).rejects.toThrow(ConflictException);
+      await expect(service.createStaffAppointment(owner, afterClose)).rejects.toThrow(
+        ConflictException,
+      );
+    });
+
     it("loads Monday's working hours after acquiring the employee row lock before booking", async () => {
       await expect(service.createStaffAppointment(owner, dto)).resolves.toMatchObject({
         startTime: dto.startTime,

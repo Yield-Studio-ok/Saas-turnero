@@ -5,6 +5,8 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { bookingDayOfWeek, isTimeRange, TimeSlot } from "../../utils/availability.engine";
+import type { Prisma } from "@prisma/client";
+import { getSalonHours } from "../../utils/salon-hours";
 import { lockEmployeeSchedule } from "../../utils/employee-schedule-lock";
 import { PrismaService } from "../../prisma/prisma.service";
 import type { AuthUser } from "../auth/auth.types";
@@ -59,12 +61,32 @@ export class SchedulesService {
     }
   }
 
+  private async requireInsideSalonHours(
+    tx: Prisma.TransactionClient,
+    businessId: string,
+    ranges: TimeSlot[],
+  ) {
+    if (!ranges.length) return;
+    const hours = await getSalonHours(tx, businessId);
+    if (
+      hours &&
+      ranges.some(
+        ({ startTime, endTime }) => startTime < hours.startTime || endTime > hours.endTime,
+      )
+    ) {
+      throw new BadRequestException(
+        `La disponibilidad debe quedar entre ${hours.startTime} y ${hours.endTime}, dentro del horario del salón.`,
+      );
+    }
+  }
+
   async create(user: AuthUser, dto: CreateScheduleDto) {
     const { businessId, employeeId } = dto;
     await this.requireScope(user, businessId, employeeId);
     this.validateTimeRange(dto);
     return this.prisma.$transaction(async (tx) => {
       await lockEmployeeSchedule(tx, businessId, employeeId);
+      await this.requireInsideSalonHours(tx, businessId, [dto]);
       return tx.schedule.create({ data: dto });
     });
   }
@@ -86,6 +108,7 @@ export class SchedulesService {
       for (const id of employeeIds) {
         await lockEmployeeSchedule(tx, businessId, id);
       }
+      await this.requireInsideSalonHours(tx, businessId, dtos);
       return tx.schedule.createMany({ data: dtos });
     });
   }
@@ -95,6 +118,7 @@ export class SchedulesService {
     ranges.forEach((range) => this.validateTimeRange(range));
     return this.prisma.$transaction(async (tx) => {
       await lockEmployeeSchedule(tx, businessId, employeeId);
+      await this.requireInsideSalonHours(tx, businessId, ranges);
       await tx.schedule.deleteMany({ where: { businessId, employeeId } });
       if (ranges.length) {
         await tx.schedule.createMany({
@@ -140,10 +164,12 @@ export class SchedulesService {
         where: { id, businessId: schedule.businessId, employeeId: schedule.employeeId },
       });
       if (!current) throw new NotFoundException("Schedule not found");
-      this.validateTimeRange({
+      const range = {
         startTime: dto.startTime ?? current.startTime,
         endTime: dto.endTime ?? current.endTime,
-      });
+      };
+      this.validateTimeRange(range);
+      await this.requireInsideSalonHours(tx, businessId, [range]);
       return tx.schedule.update({ where: { id }, data: { ...dto, businessId, employeeId } });
     });
   }
