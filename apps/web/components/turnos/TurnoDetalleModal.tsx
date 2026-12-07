@@ -317,11 +317,11 @@ export default function TurnoDetalleModal({
               </div>
             )}
 
-            {/* Tarjeta de Informaci�n del Cliente */}
+            {/* Tarjeta de Información del Cliente */}
             <div className="bg-gray-50/60 rounded-xl p-4 border border-gray-100 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                  Informaci�n del Cliente
+                  Información del Cliente
                 </span>
                 {cliente.historialTurnos && (
                   <span className="text-xs text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full font-medium">
@@ -404,7 +404,7 @@ export default function TurnoDetalleModal({
                 </div>
               </div>
 
-              {/* Acciones de contacto r�pido */}
+              {/* Acciones de contacto rápido */}
               {cliente.telefono && (
                 <div className="pt-2 flex items-center gap-2 border-t border-gray-200/60">
                   <a
@@ -444,7 +444,7 @@ export default function TurnoDetalleModal({
               {(cliente.notas || turno.notas) && (
                 <div className="bg-amber-50/70 border border-amber-200/70 rounded-lg p-2.5 text-xs text-amber-900 mt-2">
                   <span className="font-semibold block mb-0.5 text-amber-800">
-                    Nota / Observaci�n:
+                    Nota / Observación:
                   </span>
                   <p className="leading-relaxed">{cliente.notas || turno.notas}</p>
                 </div>
@@ -508,7 +508,7 @@ export default function TurnoDetalleModal({
                   <div className="text-xs text-gray-500 mt-0.5">Asignado</div>
                 </div>
 
-                {/* Horario y Duraci�n */}
+                {/* Horario y Duración */}
                 <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
                   <div className="flex items-center gap-1.5 text-xs text-gray-500 mb-1">
                     <svg
@@ -530,7 +530,7 @@ export default function TurnoDetalleModal({
                   <div className="text-xs text-gray-500 mt-0.5">{fechaTexto}</div>
                 </div>
 
-                {/* Pago / Facturaci�n */}
+                {/* Pago / Facturación */}
                 <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
                   <div className="flex items-center gap-1.5 text-xs text-gray-500 mb-1">
                     <svg
@@ -663,7 +663,7 @@ export default function TurnoDetalleModal({
         </div>
       </div>
 
-      {/* Di�logo de Confirmaci�n de Cancelaci�n */}
+      {/* Diálogo de Confirmación de Cancelación */}
       <AlertDialog
         isOpen={isCompleteOpen}
         onClose={() => {
@@ -780,9 +780,9 @@ export default function TurnoDetalleModal({
         }}
         onConfirm={handleConfirmCancel}
         isLoading={isCancelling}
-        title="�Confirmar cancelaci�n del turno?"
+        title="¿Confirmar cancelación del turno?"
         variant="danger"
-        confirmText={isCancelling ? "Cancelando..." : "S�, cancelar turno"}
+        confirmText={isCancelling ? "Cancelando..." : "Sí, cancelar turno"}
         cancelText="No, conservar turno"
         icon={
           <svg
@@ -802,7 +802,7 @@ export default function TurnoDetalleModal({
         description={
           <div className="space-y-3">
             <p className="text-gray-600">
-              �Est�s seguro de que deseas cancelar la cita de{" "}
+              ¿Estás seguro de que deseas cancelar la cita de{" "}
               <span className="font-semibold text-gray-900">{cliente.nombre}</span>?
             </p>
 
@@ -828,7 +828,7 @@ export default function TurnoDetalleModal({
             </div>
 
             <p className="text-xs text-amber-700 bg-amber-50/80 border border-amber-200/80 rounded-lg p-2.5 leading-relaxed">
-              El horario quedar� inmediatamente liberado en la grilla y el turno cambiar� a estado
+              El horario quedará inmediatamente liberado en la grilla y el turno cambiará a estado
               cancelado.
             </p>
           </div>
