@@ -13,7 +13,7 @@ import {
 import { ProductsService } from "./products.service";
 import { CreateProductDto } from "./dto/create-product.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
-import { CreateProductSaleDto } from "./dto/create-sale.dto";
+import { CreateCartSaleDto, CreateProductSaleDto } from "./dto/create-sale.dto";
 import { ApiBearerAuth, ApiTags, ApiOperation, ApiQuery } from "@nestjs/swagger";
 import { Request } from "express";
 import { AuthUser } from "../auth/auth.types";
@@ -31,14 +31,20 @@ export class ProductsController {
     return this.productsService.registerSale(req.user as AuthUser, createSaleDto);
   }
 
+  @Post("sales/cart")
+  @ApiBearerAuth()
+  registerCart(@Req() req: Request, @Body() sale: CreateCartSaleDto) {
+    return this.productsService.registerCart(req.user as AuthUser, sale);
+  }
+
   @Get("sales/shift")
   @ApiBearerAuth()
   @ApiOperation({ summary: "Get shift sales for an employee" })
-  @ApiQuery({ name: "employeeId", required: true, type: String })
+  @ApiQuery({ name: "employeeId", required: false, type: String })
   @ApiQuery({ name: "businessId", required: false, type: String })
   getShiftSales(
     @Req() req: Request,
-    @Query("employeeId") employeeId: string,
+    @Query("employeeId") employeeId?: string,
     @Query("businessId") businessId?: string,
   ) {
     return this.productsService.getShiftSales(req.user as AuthUser, employeeId, businessId);

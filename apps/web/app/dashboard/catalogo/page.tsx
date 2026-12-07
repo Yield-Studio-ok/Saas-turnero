@@ -62,6 +62,11 @@ export default function CatalogoPage() {
 
 function Catalogo({ businessId, token }: { businessId: string; token: string }) {
   const [activeTab, setActiveTab] = useState<"servicios" | "productos" | "papelera">("servicios");
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("seccion") === "productos") {
+      setActiveTab("productos");
+    }
+  }, []);
   const [loading, setLoading] = useState(true);
   const [serviceEntries, setServiceEntries] = useState<ServiceEntry[] | null>(null);
   const [productEntries, setProductEntries] = useState<ProductEntry[] | null>(null);

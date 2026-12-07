@@ -37,6 +37,7 @@ const employeeNavItems = [
 ];
 
 const ownerItems = [
+  { name: "Venta de Mostrador", href: "/dashboard/ventas", icon: ShoppingBag },
   { name: "Equipo", href: "/dashboard/empleados", icon: Users },
   { name: "Disponibilidad", href: "/dashboard/disponibilidad", icon: Clock },
   { name: "Finanzas", href: "/dashboard/finanzas", icon: TrendingUp },

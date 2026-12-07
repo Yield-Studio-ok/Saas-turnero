@@ -7,7 +7,8 @@ import {
 } from "@nestjs/common";
 import { CreateProductDto } from "./dto/create-product.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
-import { CreateProductSaleDto } from "./dto/create-sale.dto";
+import { randomUUID } from "node:crypto";
+import { CreateCartSaleDto, CreateProductSaleDto } from "./dto/create-sale.dto";
 import type { AuthUser } from "../auth/auth.types";
 import { PrismaService } from "../../prisma/prisma.service";
 
@@ -112,52 +113,87 @@ export class ProductsService {
     return this.prisma.product.findMany({ where: { businessId, deletedAt: null } });
   }
 
-  async registerSale(user: AuthUser, createSaleDto: CreateProductSaleDto) {
-    await this.requireSalesAccess(user, createSaleDto.businessId, createSaleDto.employeeId);
-    const product = await this.prisma.product.findUnique({
-      where: { id: createSaleDto.productId, businessId: createSaleDto.businessId, deletedAt: null },
-    });
+  async registerSale(user: AuthUser, sale: CreateProductSaleDto) {
+    const [line] = await this.registerCart(
+      user,
+      {
+        businessId: sale.businessId,
+        items: [{ productId: sale.productId, quantity: sale.quantity ?? 1 }],
+        paymentMethod: sale.paymentMethod,
+        clientName: sale.clientName,
+      },
+      sale.employeeId,
+    );
+    return line;
+  }
 
-    if (!product) {
-      throw new NotFoundException("Product not found");
+  async registerCart(user: AuthUser, sale: CreateCartSaleDto, employeeId = user.employeeId) {
+    const { businessId, paymentMethod, clientName } = sale;
+    await this.requireSalesAccess(user, businessId, employeeId);
+    const quantities = new Map<string, number>();
+    for (const item of sale.items) {
+      const quantity = (quantities.get(item.productId) ?? 0) + item.quantity;
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 2147483647) {
+        throw new BadRequestException("Cantidad inválida");
+      }
+      quantities.set(item.productId, quantity);
     }
 
-    // Deduct stock if available
-    if (product.stock >= (createSaleDto.quantity ?? 1)) {
-      await this.prisma.product.update({
-        where: { id: product.id },
-        data: { stock: { decrement: createSaleDto.quantity ?? 1 } },
-      });
-    }
-
-    return this.prisma.productSale.create({
-      data: {
-        productId: createSaleDto.productId,
-        businessId: createSaleDto.businessId,
-        employeeId: createSaleDto.employeeId,
-        quantity: createSaleDto.quantity ?? 1,
-        unitPrice: createSaleDto.unitPrice,
-        total: createSaleDto.total,
-        paymentMethod: createSaleDto.paymentMethod,
-        clientName: createSaleDto.clientName,
-      },
-      include: {
-        product: true,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      if (
+        employeeId &&
+        !(await tx.employee.findFirst({
+          where: { id: employeeId, businessId },
+          select: { id: true },
+        }))
+      ) {
+        throw new ForbiddenException("El vendedor no pertenece al local");
+      }
+      const receiptId = randomUUID();
+      const lines = [];
+      // Consistent row order prevents deadlocks between overlapping carts.
+      for (const productId of [...quantities.keys()].sort()) {
+        const quantity = quantities.get(productId)!;
+        const changed = await tx.product.updateMany({
+          where: { id: productId, businessId, deletedAt: null, stock: { gte: quantity } },
+          data: { stock: { decrement: quantity } },
+        });
+        if (changed.count !== 1) {
+          throw new ConflictException(
+            "Un producto ya no está disponible o no tiene stock suficiente",
+          );
+        }
+        const product = await tx.product.findUniqueOrThrow({ where: { id: productId } });
+        lines.push(
+          await tx.productSale.create({
+            data: {
+              receiptId,
+              productId,
+              businessId,
+              employeeId,
+              quantity,
+              paymentMethod,
+              clientName,
+              productName: product.name,
+              unitPrice: product.price,
+              total: Math.round(product.price * quantity * 100) / 100,
+            },
+            include: { product: true },
+          }),
+        );
+      }
+      return lines;
     });
   }
 
-  async getShiftSales(user: AuthUser, employeeId: string, businessId = user.tenantId) {
+  async getShiftSales(user: AuthUser, employeeId = user.employeeId, businessId = user.tenantId) {
     if (!businessId) throw new ForbiddenException("No tenés acceso a las ventas del local");
     await this.requireSalesAccess(user, businessId, employeeId);
-    const where = { employeeId, businessId };
 
     return this.prisma.productSale.findMany({
-      where,
+      where: { employeeId, businessId },
       orderBy: { createdAt: "desc" },
-      include: {
-        product: true,
-      },
+      include: { product: true },
     });
   }
 }

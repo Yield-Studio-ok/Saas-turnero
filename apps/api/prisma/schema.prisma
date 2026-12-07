@@ -180,12 +180,14 @@ model Product {
 
 model ProductSale {
   id            String   @id @default(uuid())
-  productId     String   @map("product_id")
-  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  receiptId     String   @default(uuid()) @map("receipt_id")
+  productName   String?  @map("product_name")
+  productId     String?  @map("product_id")
+  product       Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
   businessId    String   @map("business_id")
   business      Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  employeeId    String   @map("employee_id")
-  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employeeId    String?  @map("employee_id")
+  employee      Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
   quantity      Int      @default(1)
   unitPrice     Float    @map("unit_price")
   total         Float
@@ -193,6 +195,7 @@ model ProductSale {
   clientName    String?  @map("client_name")
   createdAt     DateTime @default(now()) @map("created_at")
 
+  @@index([businessId, createdAt])
   @@map("product_sales")
 }
 
