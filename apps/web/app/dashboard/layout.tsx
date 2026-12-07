@@ -53,6 +53,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
@@ -71,6 +73,39 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    drawerRef.current?.querySelector("button")?.focus();
+    const media = window.matchMedia("(min-width: 48rem)");
+    const close = () => setIsMobileMenuOpen(false);
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+      if (event.key !== "Tab") return;
+      const items = drawerRef.current?.querySelectorAll<HTMLElement>(
+        "a[href], button:not(:disabled)",
+      );
+      const first = items?.[0];
+      const last = items?.[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+    media.addEventListener("change", close);
+    document.addEventListener("keydown", handleKey);
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      media.removeEventListener("change", close);
+      document.removeEventListener("keydown", handleKey);
+      document.body.style.overflow = originalOverflow;
+      menuTriggerRef.current?.focus();
+    };
+  }, [isMobileMenuOpen]);
 
   const handleLogout = async () => {
     try {
@@ -104,7 +139,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <ProtectedRoute>
       <div className="min-h-screen flex bg-slate-50 print:bg-white print:block">
         {/* Desktop Sidebar (visible on md+, hidden on mobile) */}
-        <div className="hidden md:flex print:hidden">
+        <div className="hidden md:flex md:sticky md:top-0 md:h-dvh print:hidden">
           <DashboardSidebar />
         </div>
 
@@ -118,18 +153,31 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               aria-hidden="true"
             />
             {/* Sliding Panel */}
-            <div className="relative flex-1 flex flex-col max-w-xs w-full bg-[#0F172A] z-10 shadow-2xl h-full animate-in slide-in-from-left duration-200">
+            <div
+              ref={drawerRef}
+              id="dashboard-navigation"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Navegación del dashboard"
+              className="relative flex w-72 max-w-[calc(100%-2rem)] min-w-0 bg-[#0F172A] z-10 shadow-2xl h-dvh animate-in slide-in-from-left duration-200"
+            >
               <DashboardSidebar onClose={() => setIsMobileMenuOpen(false)} />
             </div>
           </div>
         )}
 
         {/* Main content */}
-        <main className="flex-1 flex flex-col relative min-w-0 print:block print:w-full">
+        <main
+          inert={isMobileMenuOpen}
+          className="flex-1 flex flex-col relative min-w-0 print:block print:w-full"
+        >
           <header className="bg-white border-b border-slate-200 h-16 flex items-center px-4 sm:px-8 justify-between flex-shrink-0 z-10 print:hidden">
             <div className="flex items-center gap-3">
               <button
                 type="button"
+                ref={menuTriggerRef}
+                aria-expanded={isMobileMenuOpen}
+                aria-controls={isMobileMenuOpen ? "dashboard-navigation" : undefined}
                 onClick={() => setIsMobileMenuOpen(true)}
                 className="md:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900 rounded-xl hover:bg-slate-100 transition focus:outline-none focus:ring-2 focus:ring-blue-500"
                 aria-label="Abrir menú de navegación"
@@ -146,7 +194,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <h1 className="text-xl font-bold text-slate-800 tracking-tight">Dashboard</h1>
             </div>
 
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2 sm:gap-4">
               {/* Notificaciones (Campana Interactiva) */}
               <div className="relative" ref={notifRef}>
                 <button
@@ -169,7 +217,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
                 {/* Popover / Dropdown Menu de Notificaciones */}
                 {showNotifications && (
-                  <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-xl shadow-2xl border border-gray-200 py-2 z-50">
+                  <div className="fixed inset-x-4 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 bg-white rounded-xl shadow-2xl border border-gray-200 py-2 z-50">
                     <div className="px-4 py-2 border-b border-gray-100 flex items-center justify-between">
                       <span className="font-semibold text-gray-800 text-sm">Notificaciones</span>
                       {unreadCount > 0 && (
@@ -181,7 +229,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                         </button>
                       )}
                     </div>
-                    <div className="max-h-80 overflow-y-auto divide-y divide-gray-100">
+                    <div className="max-h-[min(20rem,calc(100dvh-8rem))] overflow-y-auto divide-y divide-gray-100">
                       {notifications.length === 0 ? (
                         <p className="p-4 text-sm text-gray-500 text-center">
                           No hay notificaciones
@@ -273,7 +321,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </div>
           </header>
 
-          <div className="p-4 sm:p-8 flex-1 overflow-auto text-slate-900 bg-slate-50/50 print:p-0 print:m-0 print:bg-white print:overflow-visible">
+          <div className="p-4 sm:p-8 flex-1 min-w-0 text-slate-900 bg-slate-50/50 print:p-0 print:m-0 print:bg-white print:overflow-visible">
             {children}
           </div>
 

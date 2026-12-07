@@ -333,9 +333,9 @@ function Catalogo({ businessId, token }: { businessId: string; token: string }) 
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200">
+      <div className="flex flex-wrap items-center gap-x-2 border-b border-slate-200">
         <button
-          className={`flex items-center gap-2 py-3 px-4 text-sm font-semibold border-b-2 transition-colors ${
+          className={`flex items-center gap-1.5 py-3 px-2 sm:px-4 text-sm font-semibold border-b-2 transition-colors ${
             activeTab === "servicios"
               ? "border-blue-600 text-blue-600"
               : "border-transparent text-slate-500 hover:text-slate-800"
@@ -350,7 +350,7 @@ function Catalogo({ businessId, token }: { businessId: string; token: string }) 
         </button>
 
         <button
-          className={`flex items-center gap-2 py-3 px-4 text-sm font-semibold border-b-2 transition-colors ${
+          className={`flex items-center gap-1.5 py-3 px-2 sm:px-4 text-sm font-semibold border-b-2 transition-colors ${
             activeTab === "productos"
               ? "border-blue-600 text-blue-600"
               : "border-transparent text-slate-500 hover:text-slate-800"
@@ -365,7 +365,7 @@ function Catalogo({ businessId, token }: { businessId: string; token: string }) 
         </button>
 
         <button
-          className={`flex items-center gap-2 py-3 px-4 text-sm font-semibold border-b-2 transition-colors ${
+          className={`flex items-center gap-1.5 py-3 px-2 sm:px-4 text-sm font-semibold border-b-2 transition-colors ${
             activeTab === "papelera"
               ? "border-rose-600 text-rose-600"
               : "border-transparent text-slate-500 hover:text-slate-800"
@@ -407,7 +407,7 @@ function Catalogo({ businessId, token }: { businessId: string; token: string }) 
       {/* Tab Contents */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         {activeTab === "servicios" && (
-          <div>
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Servicios">
             {loading && serviceEntries === null ? (
               <div className="p-12 text-center text-slate-400">
                 <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
@@ -486,7 +486,7 @@ function Catalogo({ businessId, token }: { businessId: string; token: string }) 
         )}
 
         {activeTab === "productos" && (
-          <div>
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Productos">
             {loading && productEntries === null ? (
               <div className="p-12 text-center text-slate-400">
                 <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
@@ -571,7 +571,12 @@ function Catalogo({ businessId, token }: { businessId: string; token: string }) 
 
         {/* Papelera de Reciclaje */}
         {activeTab === "papelera" && (
-          <div>
+          <div
+            className="overflow-x-auto"
+            tabIndex={0}
+            role="region"
+            aria-label="Elementos en papelera"
+          >
             {loading && (serviceEntries === null || productEntries === null) ? (
               <p className="p-12 text-center text-sm text-slate-400">Cargando papelera...</p>
             ) : papelera.length === 0 &&
@@ -700,7 +705,7 @@ function Catalogo({ businessId, token }: { businessId: string; token: string }) 
       {/* Modal Servicio */}
       {showServicioModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl border border-slate-100">
+          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain shadow-2xl border border-slate-100">
             <h3 className="text-lg font-bold text-slate-900 mb-4">
               {editingId ? "Editar Servicio" : "Nuevo Servicio"}
             </h3>
@@ -770,7 +775,7 @@ function Catalogo({ businessId, token }: { businessId: string; token: string }) 
       {/* Modal Producto */}
       {showProductoModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl border border-slate-100">
+          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain shadow-2xl border border-slate-100">
             <h3 className="text-lg font-bold text-slate-900 mb-4">
               {editingId ? "Editar Producto" : "Nuevo Producto"}
             </h3>
