@@ -27,7 +27,10 @@ describe("business booking appearance", () => {
       plan,
     };
     const update = jest.fn(({ data }) => {
-      business = { ...business, ...data };
+      business = {
+        ...business,
+        ...Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)),
+      };
       return business;
     });
     const findFirst = jest.fn(() => business);
@@ -35,7 +38,7 @@ describe("business booking appearance", () => {
       { business: { update, findFirst } } as unknown as PrismaService,
       { isEnabled: () => false } as FirebaseService,
     );
-    return { service, update, findFirst };
+    return { service, update };
   }
 
   it.each([SubscriptionPlan.PRO, SubscriptionPlan.PREMIUM])(
