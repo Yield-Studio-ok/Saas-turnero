@@ -317,16 +317,22 @@ export default function BookAppointmentPage() {
           </div>
 
           {/* WIDGET DE PASOS */}
-          <div
-            className={`px-6 py-3 border-t flex items-center justify-between overflow-x-auto text-xs font-semibold ${
+          <ol
+            aria-label="Progreso de la reserva"
+            className={`grid grid-cols-4 gap-1 border-t px-2 py-3 text-xs font-semibold sm:flex sm:items-center sm:justify-between sm:px-6 ${
               isDark ? "border-slate-800 bg-slate-900/50" : "border-slate-100 bg-slate-50/50"
             }`}
           >
             {stepsList.map((st) => (
-              <div key={st.num} className="flex items-center gap-2">
+              <li
+                key={st.num}
+                aria-current={step === st.num ? "step" : undefined}
+                className="flex min-w-0 flex-col items-center gap-1 text-center sm:flex-row sm:gap-2 sm:text-left"
+              >
                 <span
+                  aria-hidden="true"
                   style={step >= st.num ? accentStyle : undefined}
-                  className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] transition ${
+                  className={`w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-[11px] transition ${
                     step >= st.num
                       ? "text-white font-bold shadow-xs"
                       : isDark
@@ -337,7 +343,7 @@ export default function BookAppointmentPage() {
                   {step > st.num ? <Check className="w-3.5 h-3.5" /> : st.num}
                 </span>
                 <span
-                  className={`${
+                  className={`text-[11px] sm:text-xs ${
                     step === st.num
                       ? isDark
                         ? "text-white font-bold"
@@ -351,12 +357,13 @@ export default function BookAppointmentPage() {
                 </span>
                 {st.num < 4 && (
                   <ChevronRight
-                    className={`w-4 h-4 mx-1 ${isDark ? "text-slate-700" : "text-slate-300"}`}
+                    aria-hidden="true"
+                    className={`hidden h-4 w-4 shrink-0 sm:mx-1 sm:block ${isDark ? "text-slate-700" : "text-slate-300"}`}
                   />
                 )}
-              </div>
+              </li>
             ))}
-          </div>
+          </ol>
         </div>
 
         {/* CONTENEDOR PRINCIPAL DEL PASO */}
