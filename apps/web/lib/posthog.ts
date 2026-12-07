@@ -7,6 +7,10 @@ export const POSTHOG_HOST = process.env.NEXT_PUBLIC_POSTHOG_HOST || "https://us.
 let isPostHogInitialized = false;
 
 export function initPostHog() {
+  // The appointment link carries a bearer capability in the URL fragment.
+  if (typeof window !== "undefined" && window.location.pathname === "/gestionar-turno") {
+    return posthog;
+  }
   if (typeof window !== "undefined" && !isPostHogInitialized) {
     try {
       posthog.init(POSTHOG_KEY, {

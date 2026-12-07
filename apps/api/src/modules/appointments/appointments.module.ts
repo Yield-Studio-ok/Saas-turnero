@@ -1,6 +1,8 @@
 import { Module } from "@nestjs/common";
 import { AppointmentsService } from "./appointments.service";
 import { AppointmentsController } from "./appointments.controller";
+import { AppointmentManagementController } from "./appointment-management.controller";
+import { AppointmentManagementService } from "./appointment-management.service";
 import { PrismaModule } from "../../prisma/prisma.module";
 import { AuthModule } from "../auth/auth.module";
 
@@ -9,8 +11,8 @@ import { RewardsService } from "../rewards/rewards.service";
 
 @Module({
   imports: [PrismaModule, AuthModule],
-  controllers: [AppointmentsController, RewardsController],
-  providers: [AppointmentsService, RewardsService],
+  controllers: [AppointmentsController, AppointmentManagementController, RewardsController],
+  providers: [AppointmentsService, AppointmentManagementService, RewardsService],
   exports: [AppointmentsService],
 })
 export class AppointmentsModule {}
