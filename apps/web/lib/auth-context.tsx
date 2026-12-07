@@ -1,7 +1,17 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { onIdTokenChanged, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { FirebaseError } from "firebase/app";
+import {
+  GoogleAuthProvider,
+  linkWithCredential,
+  onIdTokenChanged,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  type OAuthCredential,
+} from "firebase/auth";
 import { ApiError, apiFetch } from "./api";
 import { auth } from "./firebase";
 import { identifyUser, resetUser, captureEvent } from "./posthog";
@@ -12,6 +22,7 @@ export type ExtendedUser = {
   role: string;
   plan?: string;
   tenantId?: string;
+  employeeId?: string;
   name?: string;
   displayName?: string;
   businessName?: string;
@@ -23,6 +34,8 @@ interface AuthContextType {
   token: string | null;
   loading: boolean;
   login: (email: string, password?: string) => Promise<void>;
+  loginWithGoogle: () => Promise<void>;
+  resendEmailVerification: () => Promise<void>;
   logout: () => void;
   updateAccountProfile: (uid: string, profile: Pick<ExtendedUser, "name" | "avatarUrl">) => void;
   switchMockUser?: (key: any) => void;
@@ -36,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<ExtendedUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const googleToLink = useRef<{ email: string; credential: OAuthCredential } | null>(null);
 
   useEffect(() => {
     const handleUnauthorized = () => {
@@ -122,7 +136,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (firebaseEnabled) {
         const credentials = await signInWithEmailAndPassword(auth, email.trim(), password || "");
         try {
-          const accessToken = await credentials.user.getIdToken();
+          const pending = googleToLink.current;
+          if (pending && credentials.user.email?.toLowerCase() === pending.email) {
+            if (credentials.user.emailVerified) {
+              await linkWithCredential(credentials.user, pending.credential);
+              googleToLink.current = null;
+            }
+          }
+          const accessToken = await credentials.user.getIdToken(true);
           data = { accessToken, user: await apiFetch<ExtendedUser>("/me", { token: accessToken }) };
         } catch (error) {
           await signOut(auth);
@@ -154,6 +175,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const loginWithGoogle = async () => {
+    if (!firebaseEnabled) throw new Error("Google requiere Firebase Auth.");
+    setLoading(true);
+    googleToLink.current = null;
+    try {
+      await signInWithPopup(auth, new GoogleAuthProvider());
+    } catch (error) {
+      if (
+        error instanceof FirebaseError &&
+        error.code === "auth/account-exists-with-different-credential"
+      ) {
+        const credential = GoogleAuthProvider.credentialFromError(error);
+        const email = error.customData?.email;
+        if (credential && typeof email === "string") {
+          googleToLink.current = { email: email.toLowerCase(), credential };
+          throw new Error(
+            "Ingresá con la contraseña de ese mismo correo verificado para vincular Google.", { cause: error },
+          );
+        }
+      }
+      throw new Error("No pudimos iniciar sesión con Google.", { cause: error });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resendEmailVerification = async () => {
+    const current = auth.currentUser;
+    if (!current) throw new Error("Iniciá sesión para verificar tu correo.");
+    await sendEmailVerification(current, {
+      url: new URL("/login?employee=1", window.location.origin).href,
+    });
+  };
+
   const logout = () => {
     if (firebaseEnabled) void signOut(auth);
     captureEvent("user_logged_out", { userId: user?.uid });
@@ -169,7 +224,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, logout, updateAccountProfile }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        loading,
+        login,
+        loginWithGoogle,
+        resendEmailVerification,
+        logout,
+        updateAccountProfile,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

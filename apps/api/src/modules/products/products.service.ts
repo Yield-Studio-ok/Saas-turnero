@@ -8,6 +8,7 @@ import {
 import { CreateProductDto } from "./dto/create-product.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
 import { CreateProductSaleDto } from "./dto/create-sale.dto";
+import type { AuthUser } from "../auth/auth.types";
 import { PrismaService } from "../../prisma/prisma.service";
 
 @Injectable()
@@ -40,7 +41,10 @@ export class ProductsService {
 
   async findPublicByBusiness(businessId: string) {
     if (!businessId) throw new BadRequestException("A business ID is required");
-    return this.prisma.product.findMany({ where: { businessId, deletedAt: null } });
+    return this.prisma.product.findMany({
+      where: { businessId, deletedAt: null },
+      omit: { stock: true },
+    });
   }
 
   async findOne(userId: string, id: string) {
@@ -82,9 +86,36 @@ export class ProductsService {
     return result;
   }
 
-  async registerSale(createSaleDto: CreateProductSaleDto) {
+  private async requireSalesAccess(user: AuthUser, businessId: string, employeeId?: string) {
+    if (user.role === "employee") {
+      if (user.tenantId !== businessId || !employeeId || !user.email) {
+        throw new ForbiddenException("No tenés acceso a las ventas del local");
+      }
+
+      const employee = await this.prisma.employee.findFirst({
+        where: {
+          id: employeeId,
+          businessId,
+          email: { equals: user.email, mode: "insensitive" },
+        },
+        select: { id: true },
+      });
+      if (!employee) throw new ForbiddenException("No tenés acceso a las ventas del local");
+      return;
+    }
+
+    await this.checkBusinessOwnership(user.uid, businessId);
+  }
+
+  async findCounterProducts(user: AuthUser, businessId: string) {
+    await this.requireSalesAccess(user, businessId, user.employeeId);
+    return this.prisma.product.findMany({ where: { businessId, deletedAt: null } });
+  }
+
+  async registerSale(user: AuthUser, createSaleDto: CreateProductSaleDto) {
+    await this.requireSalesAccess(user, createSaleDto.businessId, createSaleDto.employeeId);
     const product = await this.prisma.product.findUnique({
-      where: { id: createSaleDto.productId, deletedAt: null },
+      where: { id: createSaleDto.productId, businessId: createSaleDto.businessId, deletedAt: null },
     });
 
     if (!product) {
@@ -116,11 +147,10 @@ export class ProductsService {
     });
   }
 
-  async getShiftSales(employeeId: string, businessId?: string) {
-    const where: any = { employeeId };
-    if (businessId) {
-      where.businessId = businessId;
-    }
+  async getShiftSales(user: AuthUser, employeeId: string, businessId = user.tenantId) {
+    if (!businessId) throw new ForbiddenException("No tenés acceso a las ventas del local");
+    await this.requireSalesAccess(user, businessId, employeeId);
+    const where = { employeeId, businessId };
 
     return this.prisma.productSale.findMany({
       where,

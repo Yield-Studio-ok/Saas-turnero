@@ -92,7 +92,7 @@ const defaultProducts: CounterProduct[] = [
 export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?: string }) {
   const { user, token } = useAuth();
   const businessId = user?.tenantId || "";
-  const employeeId = user?.uid || "";
+  const employeeId = user?.employeeId || "";
 
   const [products, setProducts] = useState<CounterProduct[]>(defaultProducts);
   const [selectedProductId, setSelectedProductId] = useState<string>(defaultProducts[0]?.id || "");
@@ -117,8 +117,11 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
     async function loadData() {
       // 1. Fetch real products if businessId is available
       try {
-        if (businessId) {
-          const apiProducts = await apiFetch<any[]>(`/products/public?businessId=${businessId}`);
+        if (businessId && token) {
+          const apiProducts = await apiFetch<any[]>(
+            `/products/counter?businessId=${encodeURIComponent(businessId)}`,
+            { token },
+          );
           if (isMounted && Array.isArray(apiProducts) && apiProducts.length > 0) {
             const mapped = apiProducts.map((p) => ({
               id: p.id,
