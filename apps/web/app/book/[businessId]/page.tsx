@@ -7,7 +7,11 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { bookingThemeForDisplay, type BookingTheme } from "@/lib/business-branding";
+import {
+  bookingAccentStyle,
+  bookingThemeForDisplay,
+  type BookingTheme,
+} from "@/lib/business-branding";
 import {
   Calendar,
   Clock,
@@ -251,6 +255,7 @@ export default function BookAppointmentPage() {
   };
 
   const isDark = theme.themeMode === "dark";
+  const { fill: accentStyle, ink: accentInk } = bookingAccentStyle(theme.primaryColor, isDark);
   const chosenService = services.find((s) => s.id === selectedService);
   const chosenEmployee = employees.find((e) => e.id === selectedEmployee);
 
@@ -263,6 +268,7 @@ export default function BookAppointmentPage() {
 
   return (
     <div
+      style={{ backgroundColor: theme.backgroundColor ?? undefined }}
       className={`min-h-screen py-8 px-4 transition-colors duration-300 ${
         isDark ? "bg-slate-950 text-slate-100" : "bg-slate-100 text-slate-900"
       }`}
@@ -319,9 +325,7 @@ export default function BookAppointmentPage() {
             {stepsList.map((st) => (
               <div key={st.num} className="flex items-center gap-2">
                 <span
-                  style={{
-                    backgroundColor: step >= st.num ? theme.primaryColor : undefined,
-                  }}
+                  style={step >= st.num ? accentStyle : undefined}
                   className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] transition ${
                     step >= st.num
                       ? "text-white font-bold shadow-xs"
@@ -404,7 +408,7 @@ export default function BookAppointmentPage() {
           {profile && step === 1 && (
             <div className="space-y-4">
               <div className="flex items-center gap-2 mb-2">
-                <Scissors className="w-5 h-5" style={{ color: theme.primaryColor }} />
+                <Scissors className="w-5 h-5" style={{ color: accentInk }} />
                 <h2 className="text-xl font-bold">1. Selecciona un Servicio</h2>
               </div>
               <p className={`text-sm ${isDark ? "text-slate-400" : "text-slate-500"} mb-4`}>
@@ -424,7 +428,7 @@ export default function BookAppointmentPage() {
                         setBookingError("");
                       }}
                       style={{
-                        borderColor: isSelected ? theme.primaryColor : undefined,
+                        borderColor: isSelected ? accentInk : undefined,
                       }}
                       className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between ${
                         isSelected
@@ -460,9 +464,7 @@ export default function BookAppointmentPage() {
                           ${srv.price.toLocaleString("es-AR")}
                         </span>
                         <div
-                          style={{
-                            backgroundColor: isSelected ? theme.primaryColor : undefined,
-                          }}
+                          style={isSelected ? accentStyle : undefined}
                           className={`w-5 h-5 rounded-full border ml-auto mt-1 flex items-center justify-center transition ${
                             isSelected
                               ? "text-white border-transparent"
@@ -483,7 +485,7 @@ export default function BookAppointmentPage() {
                 <button
                   disabled={!selectedService}
                   onClick={handleNextStep}
-                  style={{ backgroundColor: selectedService ? theme.primaryColor : undefined }}
+                  style={selectedService ? accentStyle : undefined}
                   className="px-6 py-3 text-white rounded-xl font-bold shadow-md transition disabled:bg-slate-300 disabled:cursor-not-allowed cursor-pointer flex items-center gap-2"
                 >
                   Continuar
@@ -497,7 +499,7 @@ export default function BookAppointmentPage() {
           {step === 2 && (
             <div className="space-y-4">
               <div className="flex items-center gap-2 mb-2">
-                <User className="w-5 h-5" style={{ color: theme.primaryColor }} />
+                <User className="w-5 h-5" style={{ color: accentInk }} />
                 <h2 className="text-xl font-bold">2. Elige a tu Profesional</h2>
               </div>
               <p className={`text-sm ${isDark ? "text-slate-400" : "text-slate-500"} mb-4`}>
@@ -517,7 +519,7 @@ export default function BookAppointmentPage() {
                         setBookingError("");
                       }}
                       style={{
-                        borderColor: isSelected ? theme.primaryColor : undefined,
+                        borderColor: isSelected ? accentInk : undefined,
                       }}
                       className={`p-4 rounded-2xl border-2 transition cursor-pointer flex items-center gap-3.5 ${
                         isSelected
@@ -548,9 +550,7 @@ export default function BookAppointmentPage() {
                         </p>
                       </div>
                       <div
-                        style={{
-                          backgroundColor: isSelected ? theme.primaryColor : undefined,
-                        }}
+                        style={isSelected ? accentStyle : undefined}
                         className={`w-5 h-5 rounded-full border flex items-center justify-center transition shrink-0 ${
                           isSelected
                             ? "text-white border-transparent"
@@ -581,7 +581,7 @@ export default function BookAppointmentPage() {
                 <button
                   disabled={!selectedEmployee}
                   onClick={handleNextStep}
-                  style={{ backgroundColor: selectedEmployee ? theme.primaryColor : undefined }}
+                  style={selectedEmployee ? accentStyle : undefined}
                   className="px-6 py-2.5 text-white rounded-xl font-bold shadow-md transition disabled:bg-slate-300 disabled:cursor-not-allowed cursor-pointer flex items-center gap-2"
                 >
                   Continuar
@@ -595,14 +595,15 @@ export default function BookAppointmentPage() {
           {step === 3 && (
             <div className="space-y-5">
               <div className="flex items-center gap-2 mb-2">
-                <Calendar className="w-5 h-5" style={{ color: theme.primaryColor }} />
+                <Calendar className="w-5 h-5" style={{ color: accentInk }} />
                 <h2 className="text-xl font-bold">3. Elige Fecha y Horario</h2>
               </div>
 
               <BookingCalendar
                 value={selectedDate}
                 isDark={isDark}
-                accent={theme.primaryColor}
+                accent={accentStyle}
+                accentInk={accentInk}
                 onChange={(date) => {
                   if (date === selectedDate) return;
                   setSelectedDate(date);
@@ -652,9 +653,7 @@ export default function BookAppointmentPage() {
                               setSelectedTime(slot);
                               setBookingError("");
                             }}
-                            style={{
-                              backgroundColor: isSlotSelected ? theme.primaryColor : undefined,
-                            }}
+                            style={isSlotSelected ? accentStyle : undefined}
                             className={`min-h-11 px-2 rounded-xl text-sm font-bold border transition text-center cursor-pointer ${
                               isSlotSelected
                                 ? "text-white border-transparent shadow-xs"
@@ -691,9 +690,7 @@ export default function BookAppointmentPage() {
                 <button
                   disabled={!selectedDate || !selectedTime || slotsLoading || slotsError}
                   onClick={handleNextStep}
-                  style={{
-                    backgroundColor: selectedDate && selectedTime ? theme.primaryColor : undefined,
-                  }}
+                  style={selectedDate && selectedTime ? accentStyle : undefined}
                   className="px-6 py-2.5 text-white rounded-xl font-bold shadow-md transition disabled:bg-slate-300 disabled:cursor-not-allowed cursor-pointer flex items-center gap-2"
                 >
                   Continuar
@@ -707,7 +704,7 @@ export default function BookAppointmentPage() {
           {step === 4 && !confirmedId && (
             <div className="space-y-6">
               <div className="flex items-center gap-2 mb-2">
-                <User className="w-5 h-5" style={{ color: theme.primaryColor }} />
+                <User className="w-5 h-5" style={{ color: accentInk }} />
                 <h2 className="text-xl font-bold">4. Confirma tus Datos</h2>
               </div>
 
@@ -737,7 +734,7 @@ export default function BookAppointmentPage() {
                 </div>
                 <div className="flex justify-between pt-2 border-t border-dashed border-slate-300 dark:border-slate-700">
                   <span className="font-bold">Total a abonar:</span>
-                  <span className="font-black text-base" style={{ color: theme.primaryColor }}>
+                  <span className="font-black text-base" style={{ color: accentInk }}>
                     ${chosenService?.price.toLocaleString("es-AR")}
                   </span>
                 </div>
@@ -807,9 +804,7 @@ export default function BookAppointmentPage() {
                 <button
                   disabled={authLoading || submitting}
                   onClick={isCustomer ? handleConfirm : handleLogin}
-                  style={{
-                    backgroundColor: authLoading || submitting ? undefined : theme.primaryColor,
-                  }}
+                  style={authLoading || submitting ? undefined : accentStyle}
                   className="px-6 py-2.5 text-white rounded-xl font-bold shadow-md transition disabled:bg-slate-300 disabled:cursor-not-allowed cursor-pointer flex items-center gap-2"
                 >
                   {submitting
