@@ -4,8 +4,6 @@ export const salonPaymentMethods = [
   { value: "transferencia", label: "Transferencia" },
 ] as const;
 
-export type SalonPaymentMethod = (typeof salonPaymentMethods)[number]["value"];
-
 export function paymentLabel(method: string | null | undefined) {
   return salonPaymentMethods.find(({ value }) => method === value)?.label;
 }

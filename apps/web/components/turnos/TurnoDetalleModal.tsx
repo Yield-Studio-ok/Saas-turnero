@@ -49,7 +49,7 @@ interface TurnoDetalleModalProps {
   onRescheduled?: () => void;
   onCompleteTurno?: (
     turnoId: number | string,
-    data: { paidAmount?: number; tip?: number; actualPaymentMethod?: string },
+    data: { paidAmount: number; tip?: number; actualPaymentMethod: string },
   ) => void | Promise<void>;
 }
 
@@ -721,6 +721,9 @@ export default function TurnoDetalleModal({
               <input
                 type="number"
                 className="w-full border-gray-300 rounded-lg shadow-xs focus:ring-blue-500 focus:border-blue-500 text-sm p-2 border"
+                id="completed-paid-amount"
+                min="0"
+                step="0.01"
                 placeholder={turno?.precio ? `$${turno.precio}` : "Ej. 3500"}
                 value={paidAmount}
                 onChange={(e) => setPaidAmount(e.target.value)}

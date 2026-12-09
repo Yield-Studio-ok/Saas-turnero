@@ -40,19 +40,17 @@ export class CompleteAppointmentDto {
   @IsNotEmpty()
   status: string;
 
-  @IsOptional()
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
-  paidAmount?: number;
+  paidAmount: number;
 
   @IsOptional()
   @IsNumber()
   @Min(0)
   tip?: number;
 
-  @IsOptional()
   @IsIn(PAYMENT_METHODS)
-  actualPaymentMethod?: string;
+  actualPaymentMethod: string;
 }
 
 class CreateCustomerAppointmentDto extends PickType(CreateAppointmentDto, [

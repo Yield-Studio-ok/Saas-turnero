@@ -377,7 +377,7 @@ export class AppointmentsService {
    */
   static async complete(
     id: string,
-    payload: { status: string; paidAmount?: number; tip?: number; actualPaymentMethod?: string },
+    payload: { status: string; paidAmount: number; tip?: number; actualPaymentMethod: string },
     token: string,
   ) {
     return apiFetch<{ id: string }>(`/appointments/${encodeURIComponent(id)}/complete`, {

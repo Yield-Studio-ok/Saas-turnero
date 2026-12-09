@@ -381,7 +381,7 @@ export class AppointmentsService {
   async completeAppointment(
     user: AuthUser | undefined,
     id: string,
-    updateData: { status: string; paidAmount?: number; tip?: number; actualPaymentMethod?: string },
+    updateData: { status: string; paidAmount: number; tip?: number; actualPaymentMethod: string },
   ) {
     if (!COMPLETED_STATUSES.includes(updateData.status.toLowerCase()))
       throw new BadRequestException("Estado de finalización inválido.");

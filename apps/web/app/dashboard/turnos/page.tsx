@@ -125,7 +125,7 @@ export default function TurnosPage() {
 
   const handleCompleteTurno = async (
     turnoId: number | string,
-    data: { paidAmount?: number; tip?: number; actualPaymentMethod?: string },
+    data: { paidAmount: number; tip?: number; actualPaymentMethod: string },
   ) => {
     if (!token) return;
     setActionError("");
