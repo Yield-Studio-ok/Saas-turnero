@@ -64,6 +64,7 @@ model Business {
   appointments   Appointment[]
   employeeBlocks EmployeeBlock[]
   customerRatings CustomerRating[]
+  clientWorkNotes ClientWorkNote[]
 
   media BusinessMedia[]
 
@@ -345,4 +346,18 @@ model RewardMovement {
   @@id([appointmentId, kind])
   @@index([businessId, accountId])
   @@map("reward_movements")
+}
+
+model ClientWorkNote {
+  id          String   @id @default(uuid())
+  businessId  String   @map("business_id")
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  identity    String
+  text        String
+  authorId    String   @map("author_id")
+  authorName  String?  @map("author_name")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([businessId, identity, createdAt])
+  @@map("client_work_notes")
 }

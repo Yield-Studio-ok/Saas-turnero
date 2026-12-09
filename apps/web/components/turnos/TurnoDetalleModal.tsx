@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import AlertDialog from "@/components/ui/AlertDialog";
 import { Star } from "lucide-react";
+import { ClientRecord } from "./ClientRecord";
 import { useAuth } from "@/lib/auth-context";
 import { calculateEndTime } from "@/lib/appointments-service";
 import { apiFetch } from "@/lib/api";
@@ -403,6 +404,8 @@ export default function TurnoDetalleModal({
                   )}
                 </div>
               </div>
+
+              {token && <ClientRecord key={turno.id} appointmentId={String(turno.id)} token={token} />}
 
               {/* Acciones de contacto r�pido */}
               {cliente.telefono && (
