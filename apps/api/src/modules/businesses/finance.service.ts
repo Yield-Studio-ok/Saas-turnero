@@ -1,4 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
 import { bookingDayOfWeek } from "../../utils/availability.engine";
 import { salonLocalMinute } from "../../utils/salon-clock";
@@ -39,7 +44,13 @@ export class FinanceService {
   async createExpense(
     user: AuthUser | undefined,
     businessId: string,
-    expense: { concept: string; category: string; amount: number; date: string; reference?: string },
+    expense: {
+      concept: string;
+      category: string;
+      amount: number;
+      date: string;
+      reference?: string;
+    },
   ) {
     await this.businessForOwner(user, businessId);
     const concept = expense.concept.trim();
@@ -50,8 +61,12 @@ export class FinanceService {
 
     return this.prisma.financeExpense.create({
       data: {
-        businessId, concept, category, amount: expense.amount,
-        date: expense.date, reference: expense.reference?.trim(),
+        businessId,
+        concept,
+        category,
+        amount: expense.amount,
+        date: expense.date,
+        reference: expense.reference?.trim(),
       },
       select: { id: true },
     });
@@ -59,7 +74,11 @@ export class FinanceService {
 
   async report(user: AuthUser | undefined, businessId: string, from: string, to: string) {
     const business = await this.businessForOwner(user, businessId);
-    if (!Number.isFinite(bookingDayOfWeek(from)) || !Number.isFinite(bookingDayOfWeek(to)) || from > to) {
+    if (
+      !Number.isFinite(bookingDayOfWeek(from)) ||
+      !Number.isFinite(bookingDayOfWeek(to)) ||
+      from > to
+    ) {
       throw new BadRequestException("Elegí un período válido.");
     }
 
@@ -68,31 +87,46 @@ export class FinanceService {
     lastExclusive.setUTCDate(lastExclusive.getUTCDate() + 1);
     const period = { gte: firstInstant, lt: lastExclusive };
     const dateRange = { gte: from, lte: to };
-    const [services, products, expenses] = await this.prisma.$transaction([
-      this.prisma.appointment.findMany({
-        where: {
-          businessId, status: { in: COMPLETED_STATUSES, mode: "insensitive" },
-          paidAmount: { not: null },
-          OR: [{ completedAt: period }, { completedAt: null, date: dateRange }],
-        },
-        select: {
-          id: true, date: true, completedAt: true, paidAmount: true,
-          actualPaymentMethod: true, service: { select: { name: true } },
-        },
-      }),
-      this.prisma.productSale.findMany({
-        where: { businessId, createdAt: period },
-        select: {
-          id: true, productName: true, product: { select: { name: true } },
-          quantity: true, total: true, createdAt: true, paymentMethod: true,
-        },
-      }),
-      this.prisma.financeExpense.findMany({ where: { businessId, date: dateRange } }),
-    ], { isolationLevel: "RepeatableRead" });
+    const [services, products, expenses] = await this.prisma.$transaction(
+      [
+        this.prisma.appointment.findMany({
+          where: {
+            businessId,
+            status: { in: COMPLETED_STATUSES, mode: "insensitive" },
+            paidAmount: { not: null },
+            OR: [{ completedAt: period }, { completedAt: null, date: dateRange }],
+          },
+          select: {
+            id: true,
+            date: true,
+            completedAt: true,
+            paidAmount: true,
+            actualPaymentMethod: true,
+            service: { select: { name: true } },
+          },
+        }),
+        this.prisma.productSale.findMany({
+          where: { businessId, createdAt: period },
+          select: {
+            id: true,
+            productName: true,
+            product: { select: { name: true } },
+            quantity: true,
+            total: true,
+            createdAt: true,
+            paymentMethod: true,
+          },
+        }),
+        this.prisma.financeExpense.findMany({ where: { businessId, date: dateRange } }),
+      ],
+      { isolationLevel: "RepeatableRead" },
+    );
     const movements: Movement[] = [
       ...services.map((appointment): Movement => ({
         id: appointment.id,
-        date: appointment.completedAt ? salonLocalMinute(appointment.completedAt).slice(0, 10) : appointment.date,
+        date: appointment.completedAt
+          ? salonLocalMinute(appointment.completedAt).slice(0, 10)
+          : appointment.date,
         kind: "service",
         concept: appointment.service.name,
         amountCents: Math.round(Number(appointment.paidAmount) * 100),
@@ -116,11 +150,18 @@ export class FinanceService {
         detail: [expense.category, expense.reference].filter(Boolean).join(" · "),
       })),
     ];
-    movements.sort((a, b) => b.date.localeCompare(a.date) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+    movements.sort(
+      (a, b) =>
+        b.date.localeCompare(a.date) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id),
+    );
     const totals = { service: 0, product: 0, expense: 0 };
     for (const movement of movements) totals[movement.kind] += movement.amountCents;
     return {
-      business, currency: "ARS", from, to, movements,
+      business,
+      currency: "ARS",
+      from,
+      to,
+      movements,
       totals: { ...totals, result: totals.service + totals.product - totals.expense },
     };
   }

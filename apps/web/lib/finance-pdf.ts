@@ -2,7 +2,10 @@ import { jsPDF } from "jspdf";
 import { type FinanceReport, details, kindLabel, money, reportTotals } from "./finance-report";
 
 function pdfText(value: string) {
-  return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
+  return Array.from(value, (character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || (code >= 127 && code <= 159) ? " " : character;
+  }).join("");
 }
 
 export function createFinancePdf(report: FinanceReport) {
@@ -12,7 +15,10 @@ export function createFinancePdf(report: FinanceReport) {
   const bottom = 277;
   let y = 20;
 
-  pdf.setProperties({ title: "Informe financiero", subject: `Período ${report.from} a ${report.to}` });
+  pdf.setProperties({
+    title: "Informe financiero",
+    subject: `Período ${report.from} a ${report.to}`,
+  });
   pdf.setTextColor("#15243C");
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(23);

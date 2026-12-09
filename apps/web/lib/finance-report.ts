@@ -19,6 +19,15 @@ export type FinanceReport = {
 
 export const kindLabel = { service: "Servicio", product: "Producto", expense: "Egreso" };
 
+export function businessToday() {
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Argentina/Cordoba",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
 export function money(cents: number) {
   return new Intl.NumberFormat("es-AR", {
     minimumFractionDigits: 2,
@@ -56,12 +65,25 @@ export function csvForReport(report: FinanceReport) {
     [],
     ["Fecha", "Tipo", "Concepto", "Detalle", "Importe"],
     ...report.movements.map((movement) => [
-      movement.date, kindLabel[movement.kind], movement.concept, details(movement), movement.amountCents / 100,
+      movement.date,
+      kindLabel[movement.kind],
+      movement.concept,
+      details(movement),
+      movement.amountCents / 100,
     ]),
   ];
-  return "\uFEFF" + rows.map((row) => row.map((value) => {
-    if (typeof value === "number") return value.toFixed(2).replace(".", ",");
-    const escaped = /^[\s]*[=+\-@\t\r\n]/.test(value) ? "'" + value : value;
-    return '"' + escaped.replaceAll('"', '""') + '"';
-  }).join(";")).join("\r\n");
+  return (
+    "\uFEFF" +
+    rows
+      .map((row) =>
+        row
+          .map((value) => {
+            if (typeof value === "number") return value.toFixed(2).replace(".", ",");
+            const escaped = /^[\s]*[=+\-@\t\r\n]/.test(value) ? "'" + value : value;
+            return '"' + escaped.replaceAll('"', '""') + '"';
+          })
+          .join(";"),
+      )
+      .join("\r\n")
+  );
 }

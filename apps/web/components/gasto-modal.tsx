@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { X, Receipt, CheckCircle2 } from "lucide-react";
+import { businessToday } from "@/lib/finance-report";
 import { CustomSelect, CustomSelectOption } from "@/components/ui/custom-select";
 
 export interface NuevoGastoData {
@@ -32,7 +33,7 @@ export function GastoModal({ isOpen, onClose, onSave }: GastoModalProps) {
   const [concepto, setConcepto] = useState("");
   const [monto, setMonto] = useState<number | "">("");
   const [categoria, setCategoria] = useState("Insumos");
-  const [fecha, setFecha] = useState(() => new Date().toISOString().split("T")[0]);
+  const [fecha, setFecha] = useState(businessToday);
   const [comprobante, setComprobante] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -73,7 +74,7 @@ export function GastoModal({ isOpen, onClose, onSave }: GastoModalProps) {
       setConcepto("");
       setMonto("");
       setCategoria("Insumos");
-      setFecha(new Date().toISOString().split("T")[0]);
+      setFecha(businessToday());
       setComprobante("");
       onClose();
     } catch (error) {
@@ -122,10 +123,14 @@ export function GastoModal({ isOpen, onClose, onSave }: GastoModalProps) {
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4 mt-5">
           <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+            <label
+              htmlFor="expense-concept"
+              className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+            >
               Concepto / Detalle
             </label>
             <input
+              id="expense-concept"
               type="text"
               required
               placeholder="Ej. Compra de tinturas y oxidantes"
@@ -137,7 +142,10 @@ export function GastoModal({ isOpen, onClose, onSave }: GastoModalProps) {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              <label
+                htmlFor="expense-amount"
+                className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+              >
                 Monto ($)
               </label>
               <div className="relative">
@@ -145,6 +153,7 @@ export function GastoModal({ isOpen, onClose, onSave }: GastoModalProps) {
                   $
                 </span>
                 <input
+                  id="expense-amount"
                   type="number"
                   step="0.01"
                   required
@@ -157,11 +166,15 @@ export function GastoModal({ isOpen, onClose, onSave }: GastoModalProps) {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              <label
+                htmlFor="expense-date"
+                className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+              >
                 Fecha
               </label>
               <div className="relative">
                 <input
+                  id="expense-date"
                   type="date"
                   required
                   value={fecha}
@@ -185,10 +198,14 @@ export function GastoModal({ isOpen, onClose, onSave }: GastoModalProps) {
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+            <label
+              htmlFor="expense-reference"
+              className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+            >
               Nº Comprobante / Factura (Opcional)
             </label>
             <input
+              id="expense-reference"
               type="text"
               placeholder="Ej. FAC-B-0004-00012891"
               value={comprobante}
@@ -201,13 +218,14 @@ export function GastoModal({ isOpen, onClose, onSave }: GastoModalProps) {
             <button
               type="button"
               onClick={onClose}
-            disabled={saving}
+              disabled={saving}
               className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-sm font-medium transition"
             >
               Cancelar
             </button>
             <button
-              type="submit" disabled={saving}
+              type="submit"
+              disabled={saving}
               className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl text-sm transition shadow-sm shadow-rose-600/20 flex items-center gap-2"
             >
               <CheckCircle2 className="w-4 h-4" />

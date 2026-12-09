@@ -2,17 +2,27 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Download, FileSpreadsheet, PlusCircle } from "lucide-react";
-import { AreaChart, Area, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  AreaChart,
+  Area,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { GastoModal, type NuevoGastoData } from "@/components/gasto-modal";
 import { useAuth } from "@/lib/auth-context";
 import { apiFetch } from "@/lib/api";
-import { csvForReport, details, type FinanceReport, kindLabel, money, reportTotals } from "@/lib/finance-report";
-
-function businessToday() {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "America/Argentina/Cordoba", year: "numeric", month: "2-digit", day: "2-digit",
-  }).format(new Date());
-}
+import {
+  businessToday,
+  csvForReport,
+  details,
+  type FinanceReport,
+  kindLabel,
+  money,
+  reportTotals,
+} from "@/lib/finance-report";
 
 export default function FinanzasPage() {
   const { user, token } = useAuth();
@@ -20,7 +30,11 @@ export default function FinanzasPage() {
   const canManage = user?.role === "owner" || user?.role === "superadmin";
   const [from, setFrom] = useState(() => businessToday().slice(0, 7) + "-01");
   const [to, setTo] = useState(businessToday);
-  const [data, setData] = useState<{ key: string; report: FinanceReport | null; error?: string } | null>(null);
+  const [data, setData] = useState<{
+    key: string;
+    report: FinanceReport | null;
+    error?: string;
+  } | null>(null);
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [exporting, setExporting] = useState(false);
@@ -74,7 +88,9 @@ export default function FinanzasPage() {
 
   function downloadCsv() {
     if (!report) return;
-    const url = URL.createObjectURL(new Blob([csvForReport(report)], { type: "text/csv;charset=utf-8" }));
+    const url = URL.createObjectURL(
+      new Blob([csvForReport(report)], { type: "text/csv;charset=utf-8" }),
+    );
     const link = document.createElement("a");
     link.href = url;
     link.download = `finanzas-${report.from}-${report.to}.csv`;
@@ -96,26 +112,43 @@ export default function FinanzasPage() {
     }
   }
 
-  if (!canManage) return <p role="status">Las finanzas están disponibles para quien administra el local.</p>;
+  if (!canManage)
+    return <p role="status">Las finanzas están disponibles para quien administra el local.</p>;
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Finanzas</h1>
-          {report && <p className="text-sm opacity-75">{report.business.name} · {report.currency}</p>}
+          {report && (
+            <p className="text-sm opacity-75">
+              {report.business.name} · {report.currency}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setExpenseOpen(true)} disabled={!businessId || !token}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-3 py-2 text-sm font-medium text-white disabled:opacity-40">
+          <button
+            type="button"
+            onClick={() => setExpenseOpen(true)}
+            disabled={!businessId || !token}
+            className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-3 py-2 text-sm font-medium text-white disabled:opacity-40"
+          >
             <PlusCircle size={16} /> Registrar egreso
           </button>
-          <button type="button" onClick={downloadCsv} disabled={!report}
-            className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-40">
+          <button
+            type="button"
+            onClick={downloadCsv}
+            disabled={!report}
+            className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-40"
+          >
             <FileSpreadsheet size={16} /> Descargar CSV
           </button>
-          <button type="button" onClick={downloadPdf} disabled={!report || exporting}
-            className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-40">
+          <button
+            type="button"
+            onClick={downloadPdf}
+            disabled={!report || exporting}
+            className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-40"
+          >
             <Download size={16} /> {exporting ? "Generando PDF…" : "Descargar PDF"}
           </button>
         </div>
@@ -124,13 +157,23 @@ export default function FinanzasPage() {
       <div className="flex flex-wrap gap-3">
         <label className="space-y-1 text-sm">
           <span className="block font-semibold">Desde</span>
-          <input type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)}
-            className="rounded-lg border bg-transparent p-2" />
+          <input
+            type="date"
+            value={from}
+            max={to || undefined}
+            onChange={(event) => setFrom(event.target.value)}
+            className="rounded-lg border bg-transparent p-2"
+          />
         </label>
         <label className="space-y-1 text-sm">
           <span className="block font-semibold">Hasta</span>
-          <input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)}
-            className="rounded-lg border bg-transparent p-2" />
+          <input
+            type="date"
+            value={to}
+            min={from || undefined}
+            onChange={(event) => setTo(event.target.value)}
+            className="rounded-lg border bg-transparent p-2"
+          />
         </label>
       </div>
 
@@ -152,7 +195,10 @@ export default function FinanzasPage() {
           </dl>
 
           {chartData.length > 0 && (
-            <section aria-label="Movimientos por día" className="min-w-0 space-y-3 rounded-xl border p-3 sm:p-4">
+            <section
+              aria-label="Movimientos por día"
+              className="min-w-0 space-y-3 rounded-xl border p-3 sm:p-4"
+            >
               <h2 className="font-semibold">Movimientos por día</h2>
               <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
@@ -161,8 +207,20 @@ export default function FinanzasPage() {
                     <XAxis dataKey="date" tickFormatter={(value: string) => value.slice(5)} />
                     <YAxis tickFormatter={(value: number) => String(value / 100)} width={62} />
                     <Tooltip formatter={(value) => `ARS ${money(Number(value))}`} />
-                    <Area type="monotone" dataKey="ingresos" name="Ingresos" stroke="#2563eb" fill="#93c5fd" />
-                    <Area type="monotone" dataKey="egresos" name="Egresos" stroke="#b91c1c" fill="#fecaca" />
+                    <Area
+                      type="monotone"
+                      dataKey="ingresos"
+                      name="Ingresos"
+                      stroke="#2563eb"
+                      fill="#93c5fd"
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="egresos"
+                      name="Egresos"
+                      stroke="#b91c1c"
+                      fill="#fecaca"
+                    />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
@@ -176,10 +234,18 @@ export default function FinanzasPage() {
                 <table className="w-full text-sm">
                   <thead className="text-left">
                     <tr>
-                      <th scope="col" className="p-2">Fecha</th>
-                      <th scope="col" className="p-2">Tipo</th>
-                      <th scope="col" className="p-2">Concepto</th>
-                      <th scope="col" className="p-2 text-right">Importe</th>
+                      <th scope="col" className="p-2">
+                        Fecha
+                      </th>
+                      <th scope="col" className="p-2">
+                        Tipo
+                      </th>
+                      <th scope="col" className="p-2">
+                        Concepto
+                      </th>
+                      <th scope="col" className="p-2 text-right">
+                        Importe
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -189,19 +255,29 @@ export default function FinanzasPage() {
                         <td className="p-2 align-top">{kindLabel[movement.kind]}</td>
                         <td className="min-w-40 p-2">
                           {movement.concept}
-                          {details(movement) && <span className="block text-xs opacity-75">{details(movement)}</span>}
+                          {details(movement) && (
+                            <span className="block text-xs opacity-75">{details(movement)}</span>
+                          )}
                         </td>
-                        <td className="whitespace-nowrap p-2 text-right align-top tabular-nums">{money(movement.amountCents)}</td>
+                        <td className="whitespace-nowrap p-2 text-right align-top tabular-nums">
+                          {money(movement.amountCents)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            ) : <p role="status">No hay movimientos en el período.</p>}
+            ) : (
+              <p role="status">No hay movimientos en el período.</p>
+            )}
           </section>
         </>
       )}
-      <GastoModal isOpen={expenseOpen} onClose={() => setExpenseOpen(false)} onSave={registerExpense} />
+      <GastoModal
+        isOpen={expenseOpen}
+        onClose={() => setExpenseOpen(false)}
+        onSave={registerExpense}
+      />
     </div>
   );
 }
