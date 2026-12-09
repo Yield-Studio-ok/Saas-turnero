@@ -291,7 +291,7 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3 border-b pb-5">
         <div>
           <h2 className="text-2xl font-bold text-gray-800">Perfil del Local & Marca</h2>
-          <p className="text-gray-500 mt-1 text-sm">
+          <p className="text-gray-600 mt-1 text-sm">
             Administra la identidad del negocio, foto de tu cuenta y la estética visual de tu página
             pública de reservas.
           </p>
