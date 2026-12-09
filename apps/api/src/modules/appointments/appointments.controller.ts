@@ -48,6 +48,7 @@ class CreateCustomerAppointmentDto extends PickType(CreateAppointmentDto, [
   "startTime",
   "endTime",
   "customerPhone",
+  "whatsappOptIn",
   "notes",
 ] as const) {
   @IsOptional() @IsUUID() rewardId?: string;

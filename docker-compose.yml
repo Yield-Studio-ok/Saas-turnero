@@ -60,6 +60,7 @@ services:
     restart: unless-stopped
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:${PUERTO_BACKEND:-3001}
+      NEXT_PUBLIC_WHATSAPP_AUTOMATION_ENABLED: ${NEXT_PUBLIC_WHATSAPP_AUTOMATION_ENABLED:-false}
     ports:
       - "${PUERTO_FRONTEND:-3000}:3000"
     volumes:

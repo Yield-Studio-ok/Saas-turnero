@@ -85,6 +85,7 @@ export default function BookAppointmentPage() {
   const [selectedTime, setSelectedTime] = useState<TimeSlot | null>(null);
   const resumeTime = useRef<string | null>(null);
   const [customerPhone, setCustomerPhone] = useState("");
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const submission = useRef(false);
   const [bookingError, setBookingError] = useState("");
@@ -112,6 +113,7 @@ export default function BookAppointmentPage() {
               date: string;
               startTime: string;
               phone: string;
+              whatsappOptIn?: boolean;
             })
           : null;
         if (savedDraft) sessionStorage.removeItem(draftKey);
@@ -127,6 +129,7 @@ export default function BookAppointmentPage() {
             if (draft) {
               setSelectedDate(draft.date);
               setCustomerPhone(draft.phone);
+              setWhatsappOptIn(Boolean(draft.whatsappOptIn));
               resumeTime.current = draft.startTime;
             }
           }
@@ -193,6 +196,7 @@ export default function BookAppointmentPage() {
         date: selectedDate,
         startTime: selectedTime.startTime,
         phone: customerPhone,
+        whatsappOptIn,
       }),
     );
     if (user) logout();
@@ -221,6 +225,7 @@ export default function BookAppointmentPage() {
           rewardId: chosenReward?.id,
           quotedRewardCost: chosenReward?.cost,
           customerPhone: customerPhone.trim() || undefined,
+          whatsappOptIn: whatsappOptIn && Boolean(customerPhone.trim()),
         }),
       });
       if (typeof appointment?.id !== "string" || !appointment.id.trim()) {
@@ -238,6 +243,8 @@ export default function BookAppointmentPage() {
         setBookingError(error.message);
         setSelectedOffer(null);
         setRewardAttempt((attempt) => attempt + 1);
+      } else if (error instanceof ApiError && error.status === 400 && whatsappOptIn) {
+        setBookingError(error.message);
       } else if (error instanceof ApiError && error.status === 401) {
         setBookingError("Tu sesión venció. Iniciá sesión para confirmar el turno.");
       } else {
@@ -775,6 +782,19 @@ export default function BookAppointmentPage() {
                             : "bg-white border-slate-300 text-slate-900"
                         }`}
                       />
+                      {process.env.NEXT_PUBLIC_WHATSAPP_AUTOMATION_ENABLED === "true" &&
+                        customerPhone.trim() && (
+                          <label className="mt-2 flex items-start gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={whatsappOptIn}
+                              onChange={(event) => setWhatsappOptIn(event.target.checked)}
+                              className="mt-1"
+                            />
+                            Quiero recibir la confirmación y el recordatorio de este turno por
+                            WhatsApp.
+                          </label>
+                        )}
                       <Phone className="w-4 h-4 absolute right-3.5 top-3.5 text-slate-400 pointer-events-none" />
                     </div>
                   </div>

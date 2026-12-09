@@ -16,6 +16,12 @@ import {
   isTimeRange,
   timeToMinutes,
 } from "../../utils/availability.engine";
+import {
+  appointmentStart,
+  enqueueWhatsAppNotifications,
+  normalizeWhatsAppPhone,
+  reminderDueAt,
+} from "./appointment-notification-queue";
 import { lockEmployeeSchedule } from "../../utils/employee-schedule-lock";
 import type { AuthUser } from "../auth/auth.types";
 
@@ -180,6 +186,11 @@ export class AppointmentsService {
   ) {
     const businessId = this.getBookingBusinessId(dto);
     const { employeeId, serviceId, date, startTime, endTime } = dto;
+    if (dto.whatsappOptIn && !normalizeWhatsAppPhone(dto.customerPhone)) {
+      throw new BadRequestException(
+        "Para avisos por WhatsApp, ingresá un teléfono con código de país.",
+      );
+    }
     if (!employeeId || !serviceId) {
       throw new BadRequestException("employeeId and serviceId are required");
     }
@@ -244,6 +255,7 @@ export class AppointmentsService {
           },
           include: { service: true, employee: true },
         });
+        if (dto.whatsappOptIn) await enqueueWhatsAppNotifications(tx, appointment);
         if (appointment.redeemedPoints && customerAccountId) {
           await tx.rewardMovement.create({
             data: {
@@ -549,10 +561,15 @@ export class AppointmentsService {
       );
       if (!canBookTimeSlot(slot, availability))
         throw new ConflictException("El horario ya no está disponible.");
-      return tx.appointment.update({
+      const updated = await tx.appointment.update({
         where: { id },
         data: { date: slot.date, startTime: slot.startTime, endTime: slot.endTime },
       });
+      await tx.appointmentNotification.updateMany({
+        where: { appointmentId: id, kind: "reminder", processedAt: null },
+        data: { dueAt: reminderDueAt(appointmentStart(slot.date, slot.startTime)) },
+      });
+      return updated;
     });
   }
 

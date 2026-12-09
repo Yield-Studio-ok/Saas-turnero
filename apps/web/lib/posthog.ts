@@ -8,7 +8,10 @@ let isPostHogInitialized = false;
 
 export function initPostHog() {
   // The appointment link carries a bearer capability in the URL fragment.
-  if (typeof window !== "undefined" && window.location.pathname === "/gestionar-turno") {
+  if (
+    typeof window !== "undefined" &&
+    window.location.pathname.replace(/\/$/, "") === "/gestionar-turno"
+  ) {
     return posthog;
   }
   if (typeof window !== "undefined" && !isPostHogInitialized) {

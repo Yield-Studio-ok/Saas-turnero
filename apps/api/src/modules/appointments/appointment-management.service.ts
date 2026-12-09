@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
+import { normalizeWhatsAppPhone } from "./appointment-notification-queue";
 import type { AuthUser } from "../auth/auth.types";
 import { AppointmentsService, type AppointmentManagementAccess } from "./appointments.service";
 
@@ -34,12 +35,8 @@ export class AppointmentManagementService {
       throw new BadRequestException("El turno ya no se puede modificar.");
     }
 
-    const phone = appointment.customerPhone
-      ?.trim()
-      .replace(/[\s().-]/g, "")
-      .replace(/^00/, "+");
-    // The wa.me path requires an international number, without its leading plus.
-    if (!phone || !/^(?:\+[1-9]\d{7,14}|54\d{10,11})$/.test(phone)) {
+    const phone = normalizeWhatsAppPhone(appointment.customerPhone);
+    if (!phone) {
       throw new BadRequestException("El teléfono del cliente debe incluir el código de país.");
     }
 
@@ -48,7 +45,11 @@ export class AppointmentManagementService {
       timeZone: "UTC",
     }).format(new Date(`${details.date}T12:00:00Z`));
     const message = `Hola ${appointment.customerName}, te escribimos de ${details.business.name} por tu turno de ${details.service.name} del ${date} a las ${details.startTime}.`;
-    return { token: this.jwt.sign(access), phone: phone.replace(/^\+/, ""), message };
+    return { token: this.sign(access), phone, message };
+  }
+
+  sign(access: AppointmentManagementAccess) {
+    return this.jwt.sign(access);
   }
 
   access(token: string): AppointmentManagementAccess {
