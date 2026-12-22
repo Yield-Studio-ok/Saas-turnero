@@ -104,6 +104,10 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
       service: {
         findUnique: jest.fn().mockResolvedValue({ id: "srv-1", duration: 30, price: 100 }),
       },
+      employeeService: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
       schedule: {
         findMany: jest.fn().mockImplementation(({ where }) => {
           if (where.dayOfWeek === bookingDayOfWeek(day)) {

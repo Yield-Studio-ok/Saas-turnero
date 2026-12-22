@@ -150,6 +150,10 @@ describe("AppointmentManagementService & Controller (unit)", () => {
       employeeBlock: {
         findMany: jest.fn().mockResolvedValue([]),
       },
+      employeeService: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
       appointment: {
         findUnique: jest.fn().mockImplementation(({ where }) => {
           const record = store.get(where.id);
