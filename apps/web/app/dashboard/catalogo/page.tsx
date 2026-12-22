@@ -56,6 +56,9 @@ export default function CatalogoPage() {
   if (!user?.tenantId || !token) {
     return <p role="alert">Inicia sesión en un negocio para consultar su catálogo.</p>;
   }
+  if (user.role === "employee") {
+    return <p role="alert">Solo el dueño del local puede administrar el catálogo y el stock.</p>;
+  }
 
   return <Catalogo key={user.tenantId} businessId={user.tenantId} token={token} />;
 }
