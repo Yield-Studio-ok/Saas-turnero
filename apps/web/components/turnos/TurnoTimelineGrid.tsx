@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Calendar, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import type { Turno } from "@/components/turnos/TurnoDetalleModal";
-import { agendaDayRange, agendaWeek, formatAgendaTime } from "@/lib/agenda-day";
+import { agendaDayRange, agendaDaySlots, agendaWeek, formatAgendaTime } from "@/lib/agenda-day";
 import { formatDateToYYYYMMDD } from "@/lib/appointments-service";
 
 interface Empleado {
@@ -71,16 +71,7 @@ export function TurnoTimelineGrid({
   const appointmentsFor = (date: Date) =>
     appointments.filter(({ fecha }) => fecha === formatDateToYYYYMMDD(date));
   const { start, end } = agendaDayRange(openHours, dates.flatMap(appointmentsFor));
-  const slots = [
-    ...new Set([
-      start,
-      ...Array.from(
-        { length: Math.ceil((end - Math.ceil(start / 30) * 30) / 30) },
-        (_, index) => Math.ceil(start / 30) * 30 + index * 30,
-      ),
-      end,
-    ]),
-  ];
+  const slots = agendaDaySlots(start, end);
   const position = (minute: number) => (minute - start) * PIXELS_PER_MINUTE;
   const shiftDate = (direction: number) => {
     const date = new Date(selectedDate);
@@ -254,7 +245,7 @@ export function TurnoTimelineGrid({
           </div>
           {dates.flatMap((date) => {
             const dateKey = formatDateToYYYYMMDD(date);
-            const showNow = dateKey === today && start <= currentMinute && currentMinute < end;
+            const showNow = dateKey === today && start <= currentMinute && currentMinute <= end;
             return empleados.map((employee) => (
               <div key={`${dateKey}:${employee.id}`} className="relative border-r border-slate-200">
                 {slots.map((minute, index) => (
@@ -294,7 +285,7 @@ export function TurnoTimelineGrid({
                         style={{ top: position(info.start), height }}
                       >
                         <span className="block truncate font-mono text-[10px]">{info.time}</span>
-                        <span className="block truncate text-xs font-semibold">
+                        <span className="block truncate text-xs leading-tight font-semibold">
                           {turno.servicio}
                         </span>
                         {height >= 40 && (

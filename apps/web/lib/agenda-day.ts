@@ -9,7 +9,7 @@ export function agendaWeek(date: Date): Date[] {
 }
 
 function parseTime(value?: string) {
-  if (!value || !/^(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)$/.test(value)) return NaN;
+  if (!value || !/^(?:(?:[01]?\d|2[0-3]):[0-5]\d|24:00)$/.test(value)) return NaN;
   const [hour, minute] = value.split(":").map(Number);
   return hour * 60 + minute;
 }
@@ -22,7 +22,11 @@ export function agendaDayRange(
   openHours: string | undefined,
   appointments: { horaInicio: number; duracion: number }[],
 ) {
-  const [from, to] = openHours?.split(" - ").map(parseTime) ?? [];
+  const [from, to] =
+    openHours
+      ?.trim()
+      .split(/\s*[-–]\s*/)
+      .map(parseTime) ?? [];
   const opening = from < to ? from : 9 * 60;
   const closing = from < to ? to : 20 * 60;
   const times = appointments.map(({ horaInicio, duracion }) => ({
@@ -33,4 +37,16 @@ export function agendaDayRange(
     start: Math.min(opening, ...times.map(({ start }) => start)),
     end: Math.max(closing, ...times.map(({ end }) => end)),
   };
+}
+
+export function agendaDaySlots(start: number, end: number): number[] {
+  const firstHalfHour = Math.ceil(start / 30) * 30;
+  const count = Math.max(0, Math.ceil((end - firstHalfHour) / 30));
+  return [
+    ...new Set([
+      start,
+      ...Array.from({ length: count }, (_, index) => firstHalfHour + index * 30),
+      end,
+    ]),
+  ];
 }
