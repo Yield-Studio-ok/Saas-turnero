@@ -31,14 +31,14 @@ Cuando el usuario te pase un requerimiento, seguí este ciclo exacto:
 5. **Revisión (QA):** Verificar con tests unitarios, `pnpm --filter web exec tsc --noEmit` y linters (0 errores) antes de cerrar. En cambios de alto impacto, revisar regresiones y reversibilidad.
 6. **Cierre y documentación:** Documentar los cambios y verificaciones en el ticket de Plane y pasar el estado a `Done`.
 
-## 🔀 Enrutamiento por dificultad (Gemini Neon, Carbon & Hydrogen · BenchLM.ai)
+## 🔀 Enrutamiento por dificultad (Gemini Neon, Carbon & Helium · BenchLM.ai)
 
-Al estimar cada tarea, asigná exclusivamente modelos de la familia **Gemini** sin usar esfuerzo `low`, sin usar `medium` en Neon y dejando **Hydrogen** únicamente en `high`:
+Al estimar cada tarea, asigná exclusivamente modelos de la familia **Gemini** sin usar esfuerzo `low`, sin usar `medium` en Neon y dejando **Helium** únicamente en `high`:
 
 | Dificultad | Modelo y esfuerzo            | Cuándo usarlo                                                                                                              |
 | ---------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | 0          | `Usuario`                    | Decisiones de negocio, aprobaciones, pagos y aprovisionamiento de credenciales/secrets.                                    |
-| 1–3        | `gemini-4-hydrogen` · `high` | Tareas mecánicas, formateo, linter, tipado simple, fixes acotados y consultas rápidas.                                     |
+| 1–3        | `gemini-helium` · `high`     | Tareas mecánicas, formateo, linter, tipado simple, fixes acotados y consultas rápidas.                                     |
 | 4–6        | `gemini-4-carbon` · `medium` | Caballo de batalla diario: lógica de negocio, CRUD, integraciones estándar, UI interactiva y tests.                        |
 | 7          | `gemini-4-carbon` · `high`   | Debugging con varias hipótesis, refactors entre módulos, contratos API/DB y casos de borde.                                |
 | 8–9        | `gemini-4-neon` · `high`     | Arquitectura, integraciones complejas, migraciones delicadas, flujos agénticos multi-paso y regresiones entre subsistemas. |
@@ -46,25 +46,25 @@ Al estimar cada tarea, asigná exclusivamente modelos de la familia **Gemini** s
 
 ## 🎚️ Cómo elegir esfuerzo
 
-| Esfuerzo | Cuándo escalar                                                                                                             |
-| -------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `medium` | Trabajo diario en `gemini-4-carbon` integrando contexto de varios archivos y casos de borde.                               |
-| `high`   | Nivel base para `gemini-4-hydrogen` (1–3), escalado de `gemini-4-carbon` (7) y entrada principal de `gemini-4-neon` (8–9). |
-| `xhigh`  | Dificultad extrema (10) en `gemini-4-neon` para contrastar hipótesis complejas o impacto crítico difícil de aislar.        |
+| Esfuerzo | Cuándo escalar                                                                                                          |
+| -------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `medium` | Trabajo diario en `gemini-4-carbon` integrando contexto de varios archivos y casos de borde.                            |
+| `high`   | Nivel único para `gemini-helium` (1–3), escalado de `gemini-4-carbon` (7) y entrada principal de `gemini-4-neon` (8–9). |
+| `xhigh`  | Dificultad extrema (10) en `gemini-4-neon` para contrastar hipótesis complejas o impacto crítico difícil de aislar.     |
 
 Subí el esfuerzo cuando falte análisis. Si falta contexto real (logs, reproducción o requisitos), obtené primero los datos antes de escalar modelo o esfuerzo.
 
 ## 📊 Modelos Gemini usados y evidencia (BenchLM.ai)
 
-Consulta pública del **19 de diciembre de 2026** sobre el ranking **BenchAlign v6.0** de [BenchLM.ai](https://benchlm.ai) (226 modelos rankeados globalmente). Los identificadores y esfuerzos corresponden al catálogo activo de Antigravity (sin modelos de Anthropic, sin Helium y sin niveles `low`).
+Consulta pública del **19 de diciembre de 2026** sobre el ranking **BenchAlign v6.0** de [BenchLM.ai](https://benchlm.ai) (226 modelos rankeados globalmente). Los identificadores y esfuerzos corresponden al catálogo activo de Antigravity (sin modelos de Anthropic, sin Hydrogen y sin niveles `low`).
 
-| Modelo (ID Antigravity)               | Esfuerzos usados | Ranking BenchLM.ai                   | Uso propuesto                                                                                   |
-| ------------------------------------- | ---------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `gemini-4-neon` (Gemini Neon)         | high, xhigh      | #3 global (92.5) · #2 coding (~92.4) | Tope de capacidad: arquitectura, SWE complejo, migraciones delicadas y debugging crítico.       |
-| `gemini-4-carbon` (Gemini Carbon)     | medium, high     | #5 global (88.6)                     | Caballo de batalla principal para desarrollo diario, CRUD, UI, tests y refactors entre módulos. |
-| `gemini-4-hydrogen` (Gemini Hydrogen) | high             | #14 global (79.1)                    | Tareas rápidas, mecánicas, formato, linter, fixes acotados y consultas ligeras.                 |
+| Modelo (ID Antigravity)           | Esfuerzos usados | Ranking BenchLM.ai                           | Uso propuesto                                                                                   |
+| --------------------------------- | ---------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `gemini-4-neon` (Gemini Neon)     | high, xhigh      | #3 global (92.5) · #2 coding (~92.4)         | Tope de capacidad: arquitectura, SWE complejo, migraciones delicadas y debugging crítico.       |
+| `gemini-4-carbon` (Gemini Carbon) | medium, high     | #5 global (88.6)                             | Caballo de batalla principal para desarrollo diario, CRUD, UI, tests y refactors entre módulos. |
+| `gemini-helium` (Gemini Helium)   | high             | #8 global (82.5) · #7 knowledge · #11 coding | Tareas rápidas, mecánicas, formato, linter, fixes acotados y consultas ligeras.                 |
 
-**Referencia Top 5 Global en BenchLM.ai (19/12/2026):** 1.º GPT-6.3 Astra (95.0), 2.º Claude Fable 5.2 (93.2), 3.º Gemini 4 Neon (92.5), 4.º GPT-6.2 Astra (91.4), 5.º Gemini 4 Carbon (88.6). Los intervalos de confianza del 90% del Top 5 se superponen, por lo que combinar **Gemini Carbon** (`medium`/`high`) y **Gemini Neon** (`high`/`xhigh`), con **Gemini Hydrogen** (`high`) para tareas menores, cubre todo el espectro dentro de Antigravity.
+**Referencia Top 5 Global en BenchLM.ai (19/12/2026):** 1.º GPT-6.3 Astra (95.0), 2.º Claude Fable 5.2 (93.2), 3.º Gemini 4 Neon (92.5), 4.º GPT-6.2 Astra (91.4), 5.º Gemini 4 Carbon (88.6). Los intervalos de confianza del 90% del Top 5 se superponen, por lo que combinar **Gemini Carbon** (`medium`/`high`) y **Gemini Neon** (`high`/`xhigh`), con **Gemini Helium** (`high`) para tareas menores, cubre todo el espectro dentro de Antigravity.
 
 Fuentes: [BenchLM Leaderboard](https://benchlm.ai) · [Metodología BenchAlign](https://benchlm.ai/methodology) · [Coding](https://benchlm.ai/coding)
 ---

@@ -13,9 +13,9 @@ Este documento contextualiza rápidamente al Orquestador y a los agentes sobre e
   2. Commitear tras completar cada ticket individual (`feat(TURN-XX): ...`, `fix(TURN-XX): ...`, `test(TURN-XX): ...`, `docs(TURN-XX): ...`).
   3. Al completar la épica, pushear la rama y mergearla a `develop` (`--no-ff`).
   4. Documentar cambios y verificaciones en `docs/qa/turn-XXX.md` y en el ticket de Plane.
-- **Enrutamiento del Orquestador (Gemini Hydrogen, Carbon & Neon · BenchLM.ai):**
+- **Enrutamiento del Orquestador (Gemini Helium, Carbon & Neon · BenchLM.ai):**
   - Dificultad 0: Usuario (Decisión de negocio / Credenciales).
-  - Dificultad 1–3: `gemini-4-hydrogen` (`high`).
+  - Dificultad 1–3: `gemini-helium` (`high`).
   - Dificultad 4–6: `gemini-4-carbon` (`medium`).
   - Dificultad 7: `gemini-4-carbon` (`high`).
   - Dificultad 8–9: `gemini-4-neon` (`high`).
