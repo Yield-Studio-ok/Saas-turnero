@@ -216,7 +216,7 @@ export default function DashboardLegalPage() {
       {/* Modal Interactivo de Edición */}
       {activeModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-gray-100">
+          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain p-4 sm:p-6 shadow-2xl border border-gray-100">
             <h3 className="text-xl font-bold text-gray-900 mb-2">
               {activeModal === "terms" && "Editar Términos y Condiciones"}
               {activeModal === "contracts" && "Editar Contratos de Servicios"}

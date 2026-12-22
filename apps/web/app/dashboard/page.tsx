@@ -153,9 +153,11 @@ function EmployeeDashboardHome({ user, token }: { user: ExtendedUser; token: str
                       {appt.startTime}
                     </div>
                   </div>
-                  <div>
-                    <h3 className="font-semibold text-slate-800 text-sm">{appt.customerName}</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                  <div className="min-w-0">
+                    <h3 className="font-semibold text-slate-800 text-sm break-words">
+                      {appt.customerName}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5 break-words">
                       {appt.serviceName || "Servicio"}
                     </p>
                     <span className="text-[11px] text-slate-400">

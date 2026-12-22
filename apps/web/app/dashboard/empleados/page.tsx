@@ -185,7 +185,7 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
       {notification && (
         <div
           role={notification.error ? "alert" : "status"}
-          className="fixed top-6 right-6 z-[60] bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2 text-sm border border-slate-700 animate-in fade-in slide-in-from-top-4"
+          className="fixed top-4 left-4 right-4 sm:left-auto sm:top-6 sm:right-6 sm:max-w-md z-[60] bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2 text-sm border border-slate-700 animate-in fade-in slide-in-from-top-4"
         >
           {notification.error ? (
             <AlertCircle className="w-4 h-4 text-rose-400" />
@@ -247,101 +247,108 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
             </p>
           </div>
         ) : (
-          <table className="min-w-full divide-y divide-slate-100">
-            <thead className="bg-slate-50/75">
-              <tr>
-                <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Profesional
-                </th>
-                <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Correo de acceso
-                </th>
-                <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Teléfono
-                </th>
-                <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Fichaje
-                </th>
-                <th className="px-6 py-3.5 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Acciones
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {empleados.map((empleado) => (
-                <tr key={empleado.id} className="hover:bg-slate-50/60 transition">
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs uppercase">
-                        {empleado.nombre.slice(0, 2)}
-                      </div>
-                      <span className="text-sm font-semibold text-slate-900">
-                        {empleado.nombre}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">
-                    {empleado.email ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium">
-                        <Mail className="w-3.5 h-3.5 text-slate-500" />
-                        {empleado.email}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
-                        Sin correo asignado
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">
-                    {empleado.telefono ? (
-                      <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
-                        <Phone className="w-3.5 h-3.5 text-slate-400" />
-                        {empleado.telefono}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-slate-400">-</span>
-                    )}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm">
-                    <button
-                      onClick={() => handleToggleShift(empleado.id)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                        empleado.isClockedIn
-                          ? "bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
-                          : "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
-                      }`}
-                    >
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>{empleado.isClockedIn ? "Fichar Salida" : "Fichar Entrada"}</span>
-                    </button>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm">
-                    {empleado.email && (
-                      <button
-                        type="button"
-                        onClick={() => handleInvite(empleado.id)}
-                        className="mr-4 font-medium text-blue-600 hover:text-blue-800"
-                      >
-                        Enviar invitación
-                      </button>
-                    )}
-                    <button
-                      onClick={() => handleOpenModal(empleado)}
-                      className="text-blue-600 hover:text-blue-800 font-medium mr-4 transition cursor-pointer"
-                    >
-                      Editar
-                    </button>
-                    <button
-                      onClick={() => setItemToDelete(empleado)}
-                      className="text-rose-600 hover:text-rose-800 font-medium transition cursor-pointer"
-                    >
-                      Eliminar
-                    </button>
-                  </td>
+          <div
+            className="overflow-x-auto"
+            tabIndex={0}
+            role="region"
+            aria-label="Lista de empleados"
+          >
+            <table className="min-w-full divide-y divide-slate-100">
+              <thead className="bg-slate-50/75">
+                <tr>
+                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Profesional
+                  </th>
+                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Correo de acceso
+                  </th>
+                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Teléfono
+                  </th>
+                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Fichaje
+                  </th>
+                  <th className="px-6 py-3.5 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Acciones
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {empleados.map((empleado) => (
+                  <tr key={empleado.id} className="hover:bg-slate-50/60 transition">
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs uppercase">
+                          {empleado.nombre.slice(0, 2)}
+                        </div>
+                        <span className="text-sm font-semibold text-slate-900">
+                          {empleado.nombre}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">
+                      {empleado.email ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium">
+                          <Mail className="w-3.5 h-3.5 text-slate-500" />
+                          {empleado.email}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                          Sin correo asignado
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">
+                      {empleado.telefono ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                          <Phone className="w-3.5 h-3.5 text-slate-400" />
+                          {empleado.telefono}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400">-</span>
+                      )}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm">
+                      <button
+                        onClick={() => handleToggleShift(empleado.id)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                          empleado.isClockedIn
+                            ? "bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
+                            : "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                        }`}
+                      >
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>{empleado.isClockedIn ? "Fichar Salida" : "Fichar Entrada"}</span>
+                      </button>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-right text-sm">
+                      {empleado.email && (
+                        <button
+                          type="button"
+                          onClick={() => handleInvite(empleado.id)}
+                          className="mr-4 font-medium text-blue-600 hover:text-blue-800"
+                        >
+                          Enviar invitación
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleOpenModal(empleado)}
+                        className="text-blue-600 hover:text-blue-800 font-medium mr-4 transition cursor-pointer"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        onClick={() => setItemToDelete(empleado)}
+                        className="text-rose-600 hover:text-rose-800 font-medium transition cursor-pointer"
+                      >
+                        Eliminar
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -360,7 +367,7 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
       {/* Modal Empleado */}
       {showModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
             <h3 className="text-lg font-bold text-slate-900 mb-4">
               {editingId ? "Editar Empleado" : "Nuevo Empleado"}
             </h3>

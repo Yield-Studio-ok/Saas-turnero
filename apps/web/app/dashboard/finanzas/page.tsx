@@ -230,7 +230,12 @@ export default function FinanzasPage() {
           <section className="min-w-0 space-y-3 rounded-xl border p-3 sm:p-4">
             <h2 className="font-semibold">Detalle de movimientos</h2>
             {report.movements.length ? (
-              <div className="overflow-x-auto">
+              <div
+                className="overflow-x-auto"
+                tabIndex={0}
+                role="region"
+                aria-label="Detalle de movimientos"
+              >
                 <table className="w-full text-sm">
                   <thead className="text-left">
                     <tr>

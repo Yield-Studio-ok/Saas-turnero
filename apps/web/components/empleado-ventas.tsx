@@ -209,11 +209,11 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
   return (
     <div className="space-y-8">
       {/* Shift Overview Banner */}
-      <div className="bg-gradient-to-r from-blue-900 to-indigo-900 rounded-2xl p-6 text-white shadow-md">
+      <div className="bg-gradient-to-r from-blue-900 to-indigo-900 rounded-2xl p-4 sm:p-6 text-white shadow-md">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <ShoppingBag className="w-6 h-6 text-blue-400" />
+              <ShoppingBag className="w-6 h-6 shrink-0 text-blue-400" />
               <h1 className="text-xl md:text-2xl font-bold tracking-tight">
                 Venta Rápida de Mostrador
               </h1>
@@ -222,14 +222,14 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
               Registro inmediato de productos adicionales vendidos por el personal de atención.
             </p>
           </div>
-          <div className="flex items-center gap-6 bg-white/10 backdrop-blur-md px-5 py-3 rounded-xl border border-white/10">
+          <div className="flex flex-wrap items-center gap-4 sm:gap-6 bg-white/10 backdrop-blur-md px-4 sm:px-5 py-3 rounded-xl border border-white/10">
             <div>
               <p className="text-xs uppercase tracking-wider text-blue-200">Total en Turno</p>
               <p className="text-2xl font-bold text-white">
                 ${totalShiftSales.toLocaleString("es-AR")}
               </p>
             </div>
-            <div className="border-l border-white/20 pl-6">
+            <div className="border-l border-white/20 pl-4 sm:pl-6">
               <p className="text-xs uppercase tracking-wider text-blue-200">Productos</p>
               <p className="text-2xl font-bold text-emerald-400">{totalShiftItems}</p>
             </div>
@@ -261,13 +261,13 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
       {/* Main Grid: Form + Product Quick Selector */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Form Column */}
-        <div className="lg:col-span-5 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
-          <div className="flex items-center justify-between border-b pb-4">
+        <div className="lg:col-span-5 min-w-0 bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
             <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
               <Receipt className="w-5 h-5 text-blue-600" />
               <span>Registrar Venta</span>
             </h2>
-            <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-md font-medium">
+            <span className="max-w-full truncate text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-md font-medium">
               Vendedor: {employeeName}
             </span>
           </div>
@@ -314,7 +314,7 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
             </div>
 
             {/* Quantity */}
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1.5">Cantidad</label>
                 <div className="flex items-center border border-slate-300 rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-blue-500">
@@ -390,11 +390,11 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
               <label className="block text-sm font-medium text-slate-700 mb-1.5">
                 Método de Cobro
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={() => setPaymentMethod("efectivo")}
-                  className={`flex flex-col items-center justify-center py-2.5 px-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                  className={`flex flex-col items-center justify-center py-2.5 px-1 sm:px-2 rounded-xl border text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
                     paymentMethod === "efectivo"
                       ? "border-blue-600 bg-blue-50/70 text-blue-700 shadow-xs ring-1 ring-blue-600"
                       : "border-slate-200 hover:bg-slate-50 text-slate-600"
@@ -406,7 +406,7 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
                 <button
                   type="button"
                   onClick={() => setPaymentMethod("tarjeta")}
-                  className={`flex flex-col items-center justify-center py-2.5 px-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                  className={`flex flex-col items-center justify-center py-2.5 px-1 sm:px-2 rounded-xl border text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
                     paymentMethod === "tarjeta"
                       ? "border-blue-600 bg-blue-50/70 text-blue-700 shadow-xs ring-1 ring-blue-600"
                       : "border-slate-200 hover:bg-slate-50 text-slate-600"
@@ -418,7 +418,7 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
                 <button
                   type="button"
                   onClick={() => setPaymentMethod("transferencia")}
-                  className={`flex flex-col items-center justify-center py-2.5 px-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                  className={`flex flex-col items-center justify-center py-2.5 px-1 sm:px-2 rounded-xl border text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
                     paymentMethod === "transferencia"
                       ? "border-blue-600 bg-blue-50/70 text-blue-700 shadow-xs ring-1 ring-blue-600"
                       : "border-slate-200 hover:bg-slate-50 text-slate-600"
@@ -457,8 +457,8 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
         </div>
 
         {/* Catalog List Column: Only Shows Available / Out of Stock (No Numeric Stock, No Margins) */}
-        <div className="lg:col-span-7 space-y-4">
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+        <div className="lg:col-span-7 min-w-0 space-y-4">
+          <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-4">
               <div>
                 <h3 className="text-lg font-bold text-slate-800">Catálogo de Mostrador</h3>
@@ -497,7 +497,7 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
                         setSelectedProductId(p.id);
                       }
                     }}
-                    className={`py-3 px-3 rounded-xl flex items-center justify-between transition ${
+                    className={`py-3 px-3 rounded-xl flex flex-wrap items-center justify-between gap-2 transition ${
                       isSelected
                         ? "bg-blue-50/80 border border-blue-200"
                         : p.available
@@ -505,9 +505,11 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
                           : "opacity-60 bg-slate-50/50 cursor-not-allowed"
                     }`}
                   >
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-slate-800">{p.name}</span>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-slate-800 break-words">
+                          {p.name}
+                        </span>
                         {p.category && (
                           <span className="text-[10px] text-slate-400 bg-slate-100 px-2 py-0.5 rounded">
                             {p.category}
@@ -519,7 +521,7 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 sm:gap-3">
                       {/* Availability Badge: Only Verde (Disponible) or Rojo (Sin stock) */}
                       {p.available ? (
                         <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
@@ -555,8 +557,8 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
           </div>
 
           {/* Shift Sales History */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-md font-bold text-slate-800 flex items-center gap-2">
                 <Receipt className="w-4 h-4 text-slate-500" />
                 <span>Ventas del Turno Registradas ({salesHistory.length})</span>
@@ -572,8 +574,13 @@ export function EmpleadoVentas({ employeeName = "Juan Pérez" }: { employeeName?
               </p>
             ) : (
               <div className="space-y-3">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                <div
+                  className="overflow-x-auto"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Ventas del turno registradas"
+                >
+                  <table className="min-w-full text-left text-xs whitespace-nowrap">
                     <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider border-b">
                       <tr>
                         <th className="py-2.5 px-3">Hora</th>

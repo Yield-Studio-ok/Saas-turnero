@@ -302,7 +302,7 @@ function Catalogo({ businessId, token }: { businessId: string; token: string }) 
       {notification && (
         <div
           role={notification.error ? "alert" : "status"}
-          className="fixed top-6 right-6 z-[60] bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2 text-sm border border-slate-700 animate-in fade-in slide-in-from-top-4"
+          className="fixed top-4 left-4 right-4 sm:left-auto sm:top-6 sm:right-6 sm:max-w-md z-[60] bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2 text-sm border border-slate-700 animate-in fade-in slide-in-from-top-4"
         >
           {notification.error ? (
             <AlertCircle className="w-4 h-4 text-rose-400" />

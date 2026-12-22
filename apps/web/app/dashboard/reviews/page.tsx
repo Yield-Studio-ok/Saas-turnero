@@ -187,7 +187,7 @@ export default function ReviewsDashboard() {
           showPaywall ? "blur-sm pointer-events-none select-none opacity-50 space-y-6" : "space-y-6"
         }
       >
-        <div className="p-6 max-w-5xl mx-auto space-y-6">
+        <div className="p-0 sm:p-4 max-w-5xl mx-auto space-y-6">
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
@@ -272,7 +272,7 @@ export default function ReviewsDashboard() {
 
           {/* Navigation Tabs (Employee View) */}
           {isEmployee && (
-            <div className="flex border-b border-gray-200 gap-6">
+            <div className="flex flex-wrap border-b border-gray-200 gap-x-6 gap-y-1">
               <button
                 onClick={() => setActiveTab("clientes")}
                 className={`py-3 font-semibold text-sm transition relative cursor-pointer ${
@@ -299,7 +299,7 @@ export default function ReviewsDashboard() {
           {/* Tab 1: Customer Reviews Received */}
           {(!isEmployee || activeTab === "clientes") && (
             <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
-              <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+              <div className="px-4 sm:px-6 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
                 <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2">
                   <MessageSquare className="w-5 h-5 text-blue-600" />
                   <span>Opiniones de Clientes</span>
@@ -355,7 +355,7 @@ export default function ReviewsDashboard() {
           {/* Tab 2: Mutual Reviews - Employee Rating Client */}
           {isEmployee && activeTab === "mutuas" && (
             <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
-              <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+              <div className="px-4 sm:px-6 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2">
                     <ShieldCheck className="w-5 h-5 text-emerald-600" />
@@ -430,7 +430,7 @@ export default function ReviewsDashboard() {
       {/* Modal: Calificar al Cliente Atendido */}
       {showRateModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 space-y-5 animate-in fade-in">
+          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-lg w-full max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain shadow-2xl border border-slate-200 space-y-5 animate-in fade-in">
             <div className="flex items-center justify-between border-b pb-3">
               <div>
                 <h3 className="text-lg font-bold text-gray-800">Calificar Cliente Atendido</h3>

@@ -105,9 +105,9 @@ export default function LegalNoticeModal() {
       aria-labelledby="legal-notice-title"
       className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/80 backdrop-blur-md p-4 sm:p-6"
     >
-      <div className="relative w-full max-w-2xl rounded-2xl bg-white shadow-2xl border border-gray-100 overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-2xl rounded-2xl bg-white shadow-2xl border border-gray-100 overflow-hidden flex flex-col max-h-[calc(100dvh-2rem)] animate-in fade-in zoom-in-95 duration-200">
         {/* Cabecera */}
-        <div className="bg-gradient-to-r from-blue-700 to-indigo-800 text-white px-6 py-5 flex items-center justify-between">
+        <div className="bg-gradient-to-r from-blue-700 to-indigo-800 text-white px-4 sm:px-6 py-4 sm:py-5 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center space-x-3">
             <div className="p-2 bg-white/10 rounded-lg">
               <svg
@@ -166,7 +166,7 @@ export default function LegalNoticeModal() {
         </div>
 
         {/* Cuerpo con scroll */}
-        <div className="p-6 overflow-y-auto flex-1 space-y-4 text-sm text-gray-700 bg-gray-50/50">
+        <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain flex-1 space-y-4 text-sm text-gray-700 bg-gray-50/50">
           <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm leading-relaxed whitespace-pre-wrap font-sans select-text">
             {currentNotice.content}
           </div>
