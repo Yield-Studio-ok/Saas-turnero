@@ -3,8 +3,24 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { apiFetch } from "@/lib/api";
-import { Users, Plus, Mail, Phone, Clock, Sparkles, AlertCircle } from "lucide-react";
+import { Users, Plus, Mail, Phone, Clock, Sparkles, AlertCircle, Scissors } from "lucide-react";
 import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
+
+interface EmployeeServiceEntry {
+  id: string;
+  serviceId: string;
+  customDuration: number | null;
+  customPrice: number | null;
+  isActive: boolean;
+}
+
+interface ServiceSummary {
+  id: string;
+  name: string;
+  duration: number;
+  price: number;
+  employeeServices?: { employeeId: string; isActive: boolean }[];
+}
 
 interface EmpleadoItem {
   id: string;
@@ -12,6 +28,7 @@ interface EmpleadoItem {
   email: string;
   telefono: string;
   isClockedIn: boolean;
+  employeeServices: EmployeeServiceEntry[];
 }
 
 interface EmployeeEntry {
@@ -20,6 +37,19 @@ interface EmployeeEntry {
   email: string | null;
   phone: string | null;
   shifts: { id: string }[];
+  employeeServices?: EmployeeServiceEntry[];
+}
+
+interface ServiceAssignmentDraft {
+  serviceId: string;
+  name: string;
+  baseDuration: number;
+  basePrice: number;
+  isActive: boolean;
+  hadAssignment: boolean;
+  otherActiveCount: number;
+  customDuration: string;
+  customPrice: string;
 }
 
 export default function EmpleadosPage() {
@@ -35,11 +65,15 @@ export default function EmpleadosPage() {
 
 function Empleados({ businessId, token }: { businessId: string; token: string }) {
   const [empleados, setEmpleados] = useState<EmpleadoItem[] | null>(null);
+  const [servicios, setServicios] = useState<ServiceSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [readError, setReadError] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [formData, setFormData] = useState({ nombre: "", email: "", telefono: "" });
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [servicesModalEmployee, setServicesModalEmployee] = useState<EmpleadoItem | null>(null);
+  const [serviceDrafts, setServiceDrafts] = useState<ServiceAssignmentDraft[]>([]);
+  const [savingServices, setSavingServices] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<EmpleadoItem | null>(null);
   const [notification, setNotification] = useState<{ message: string; error?: boolean } | null>(
     null,
@@ -61,26 +95,35 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
     setLoading(true);
 
     try {
-      const data = await apiFetch<EmployeeEntry[]>(
-        `/employees/manage?businessId=${encodeURIComponent(businessId)}`,
-        {
+      const [employeesData, servicesData] = await Promise.all([
+        apiFetch<EmployeeEntry[]>(
+          `/employees/manage?businessId=${encodeURIComponent(businessId)}`,
+          {
+            token,
+            signal: request.signal,
+            cache: "no-store",
+          },
+        ),
+        apiFetch<ServiceSummary[]>(`/services?businessId=${encodeURIComponent(businessId)}`, {
           token,
           signal: request.signal,
           cache: "no-store",
-        },
-      );
+        }).catch(() => []),
+      ]);
       if (request.signal.aborted) return;
-      if (!Array.isArray(data)) throw new Error("Invalid employee list");
+      if (!Array.isArray(employeesData)) throw new Error("Invalid employee list");
 
       setEmpleados(
-        data.map((employee) => ({
+        employeesData.map((employee) => ({
           id: employee.id,
           nombre: employee.name,
           email: employee.email ?? "",
           telefono: employee.phone ?? "",
           isClockedIn: employee.shifts.length > 0,
+          employeeServices: employee.employeeServices ?? [],
         })),
       );
+      if (Array.isArray(servicesData)) setServicios(servicesData);
       setReadError(false);
     } catch {
       if (!request.signal.aborted) setReadError(true);
@@ -164,6 +207,98 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
     }, "No se pudo actualizar el estado de fichaje.");
   };
 
+  const handleOpenServicesModal = (empleado: EmpleadoItem) => {
+    const byService = new Map(empleado.employeeServices.map((es) => [es.serviceId, es]));
+    setServiceDrafts(
+      servicios.map((service) => {
+        const existing = byService.get(service.id);
+        const otherActiveCount = (service.employeeServices ?? []).filter(
+          (es) => es.isActive && es.employeeId !== empleado.id,
+        ).length;
+        return {
+          serviceId: service.id,
+          name: service.name,
+          baseDuration: service.duration,
+          basePrice: service.price,
+          isActive: Boolean(existing?.isActive),
+          hadAssignment: Boolean(existing),
+          otherActiveCount,
+          customDuration: existing?.customDuration != null ? String(existing.customDuration) : "",
+          customPrice: existing?.customPrice != null ? String(existing.customPrice) : "",
+        };
+      }),
+    );
+    setServicesModalEmployee(empleado);
+  };
+
+  const handleSaveServices = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!servicesModalEmployee || savingServices) return;
+
+    const assignments: {
+      serviceId: string;
+      isActive: boolean;
+      customDuration: number | null;
+      customPrice: number | null;
+    }[] = [];
+
+    for (const draft of serviceDrafts) {
+      if (!draft.isActive && !draft.hadAssignment) continue;
+      let customDuration: number | null = null;
+      if (draft.customDuration.trim() !== "") {
+        const parsed = Number(draft.customDuration);
+        if (!Number.isInteger(parsed) || parsed < 5 || parsed > 720) {
+          triggerNotification(
+            `La duración personalizada de "${draft.name}" debe ser un entero entre 5 y 720 minutos.`,
+            true,
+          );
+          return;
+        }
+        customDuration = parsed;
+      }
+      let customPrice: number | null = null;
+      if (draft.customPrice.trim() !== "") {
+        const parsed = Number(draft.customPrice);
+        if (!Number.isFinite(parsed) || parsed < 0) {
+          triggerNotification(
+            `El precio personalizado de "${draft.name}" debe ser mayor o igual a 0.`,
+            true,
+          );
+          return;
+        }
+        customPrice = parsed;
+      }
+      assignments.push({
+        serviceId: draft.serviceId,
+        isActive: draft.isActive,
+        customDuration,
+        customPrice,
+      });
+    }
+
+    setSavingServices(true);
+    try {
+      await apiFetch(`/employees/${encodeURIComponent(servicesModalEmployee.id)}/services`, {
+        method: "PUT",
+        token,
+        body: JSON.stringify({ assignments }),
+      });
+      await loadEmpleados();
+      triggerNotification(`Servicios de "${servicesModalEmployee.nombre}" actualizados.`);
+      setServicesModalEmployee(null);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "";
+      triggerNotification(
+        detail
+          ? `No se pudieron guardar los servicios. ${detail}`
+          : "No se pudieron guardar los servicios.",
+        true,
+      );
+    } finally {
+      setSavingServices(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-6xl">
       {/* Toast Notification */}
@@ -245,6 +380,9 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
                   Teléfono
                 </th>
                 <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                  Servicios
+                </th>
+                <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
                   Fichaje
                 </th>
                 <th className="px-6 py-3.5 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">
@@ -288,6 +426,31 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
                     )}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm">
+                    {(() => {
+                      const activeCount = empleado.employeeServices.filter(
+                        (es) => es.isActive,
+                      ).length;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenServicesModal(empleado)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition cursor-pointer ${
+                            activeCount > 0
+                              ? "bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100"
+                              : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                          }`}
+                        >
+                          <Scissors className="w-3.5 h-3.5" />
+                          <span>
+                            {activeCount > 0
+                              ? `${activeCount} ${activeCount === 1 ? "servicio" : "servicios"}`
+                              : "Configurar"}
+                          </span>
+                        </button>
+                      );
+                    })()}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm">
                     <button
                       onClick={() => handleToggleShift(empleado.id)}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
@@ -301,6 +464,12 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
                     </button>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-right text-sm">
+                    <button
+                      onClick={() => handleOpenServicesModal(empleado)}
+                      className="text-slate-700 hover:text-blue-700 font-medium mr-4 transition cursor-pointer"
+                    >
+                      Servicios
+                    </button>
                     <button
                       onClick={() => handleOpenModal(empleado)}
                       className="text-blue-600 hover:text-blue-800 font-medium mr-4 transition cursor-pointer"
@@ -332,6 +501,142 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
         onConfirm={handleConfirmDelete}
         onCancel={() => setItemToDelete(null)}
       />
+
+      {/* Modal Servicios por Profesional */}
+      {servicesModalEmployee && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-6 max-w-2xl w-full shadow-2xl border border-slate-100 max-h-[85vh] flex flex-col">
+            <div className="mb-4">
+              <h3 className="text-lg font-bold text-slate-900">
+                Servicios de {servicesModalEmployee.nombre}
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Marcá qué servicios realiza este profesional y, si corresponde, definí una duración
+                o precio distintos a los del catálogo base. Si un servicio no tiene ningún
+                profesional asignado, sigue disponible para todo el equipo con sus valores base.
+              </p>
+            </div>
+
+            <form onSubmit={handleSaveServices} className="flex-1 flex flex-col min-h-0 space-y-4">
+              <div className="overflow-y-auto space-y-3 pr-1">
+                {serviceDrafts.length === 0 ? (
+                  <p className="text-sm text-slate-500 py-6 text-center">
+                    Todavía no hay servicios cargados en el catálogo.
+                  </p>
+                ) : (
+                  serviceDrafts.map((draft, index) => (
+                    <div
+                      key={draft.serviceId}
+                      className={`rounded-xl border p-3.5 transition ${
+                        draft.isActive
+                          ? "border-blue-200 bg-blue-50/40"
+                          : "border-slate-200 bg-slate-50/40"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="flex items-center gap-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={draft.isActive}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setServiceDrafts((prev) =>
+                                prev.map((item, i) =>
+                                  i === index ? { ...item, isActive: checked } : item,
+                                ),
+                              );
+                            }}
+                            className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                          />
+                          <span className="text-sm font-semibold text-slate-900">{draft.name}</span>
+                        </label>
+                        <span className="text-xs text-slate-500">
+                          Base: {draft.baseDuration} min · $
+                          {draft.basePrice.toLocaleString("es-AR")}
+                        </span>
+                      </div>
+
+                      {!draft.isActive && (
+                        <p className="text-[11px] text-slate-500 mt-1.5 pl-6">
+                          {draft.otherActiveCount > 0
+                            ? "Restringido a otros profesionales habilitados."
+                            : "Sin asignación exclusiva: disponible para todo el equipo con valores base."}
+                        </p>
+                      )}
+
+                      {draft.isActive && (
+                        <div className="mt-3 pl-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-xs font-medium text-slate-600 mb-1">
+                              Duración personalizada (min)
+                            </label>
+                            <input
+                              type="number"
+                              min={5}
+                              max={720}
+                              step={5}
+                              placeholder={`${draft.baseDuration} (usa base)`}
+                              value={draft.customDuration}
+                              onChange={(e) => {
+                                const value = e.target.value;
+                                setServiceDrafts((prev) =>
+                                  prev.map((item, i) =>
+                                    i === index ? { ...item, customDuration: value } : item,
+                                  ),
+                                );
+                              }}
+                              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-600 mb-1">
+                              Precio personalizado ($)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              placeholder={`${draft.basePrice} (usa base)`}
+                              value={draft.customPrice}
+                              onChange={(e) => {
+                                const value = e.target.value;
+                                setServiceDrafts((prev) =>
+                                  prev.map((item, i) =>
+                                    i === index ? { ...item, customPrice: value } : item,
+                                  ),
+                                );
+                              }}
+                              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={savingServices}
+                  onClick={() => setServicesModalEmployee(null)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-sm font-medium transition cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingServices || serviceDrafts.length === 0}
+                  className="px-5 py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 text-sm font-semibold transition shadow-sm shadow-blue-600/20 cursor-pointer"
+                >
+                  {savingServices ? "Guardando..." : "Guardar servicios"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Modal Empleado */}
       {showModal && (

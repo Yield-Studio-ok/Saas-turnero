@@ -16,11 +16,34 @@ import { ApiError, apiFetch } from "@/lib/api";
 import { createAppointment, formatDateToYYYYMMDD } from "@/lib/appointments-service";
 import { CustomSelect } from "@/components/ui/custom-select";
 
+interface ServiceEmployeeOverride {
+  employeeId: string;
+  customDuration: number | null;
+  customPrice: number | null;
+  isActive: boolean;
+}
+
 interface ServiceOption {
   id: string;
   name: string;
   price: number;
   duration: number; // in minutes
+  employeeServices?: ServiceEmployeeOverride[];
+}
+
+function getEffectiveService(service: ServiceOption | undefined, employeeId: string) {
+  if (!service) return { allowed: false, duration: 0, price: 0 };
+  const active = (service.employeeServices ?? []).filter((entry) => entry.isActive);
+  if (active.length === 0) {
+    return { allowed: true, duration: service.duration, price: service.price };
+  }
+  const match = active.find((entry) => entry.employeeId === employeeId);
+  if (!match) return { allowed: false, duration: service.duration, price: service.price };
+  return {
+    allowed: true,
+    duration: match.customDuration ?? service.duration,
+    price: match.customPrice ?? service.price,
+  };
 }
 
 interface TimeSlot {
@@ -97,7 +120,17 @@ export function NuevoTurnoModal({
   }, [businessId]);
 
   const currentService = services.find((service) => service.id === selectedServiceId);
-  const selectedEmployee = employees.find((employee) => employee.id === selectedEmployeeId);
+  const eligibleEmployees = currentService
+    ? employees.filter((employee) => getEffectiveService(currentService, employee.id).allowed)
+    : employees;
+  const selectedEmployee =
+    eligibleEmployees.find((employee) => employee.id === selectedEmployeeId) ??
+    eligibleEmployees[0];
+  const effectiveService = selectedEmployee
+    ? getEffectiveService(currentService, selectedEmployee.id)
+    : currentService
+      ? { allowed: false, duration: currentService.duration, price: currentService.price }
+      : { allowed: false, duration: 0, price: 0 };
   const slotsQuery =
     selectedEmployee && currentService && date
       ? new URLSearchParams({
@@ -165,8 +198,8 @@ export function NuevoTurnoModal({
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim() || undefined,
           customerEmail: customerEmail.trim() || undefined,
-          price: currentService.price,
-          duration: currentService.duration,
+          price: effectiveService.price,
+          duration: effectiveService.duration,
           notes: notes.trim() || "Turno manual (Walk-in)",
           status: "confirmed",
         },
@@ -290,9 +323,11 @@ export function NuevoTurnoModal({
             </label>
             <CustomSelect
               aria-label="Profesional asignado"
-              value={selectedEmployeeId}
+              placeholder="Sin profesionales habilitados"
+              disabled={eligibleEmployees.length === 0}
+              value={selectedEmployee?.id ?? ""}
               onChange={setSelectedEmployeeId}
-              options={employees.map((employee) => ({
+              options={eligibleEmployees.map((employee) => ({
                 value: employee.id,
                 label: employee.nombre,
               }))}
@@ -356,12 +391,12 @@ export function NuevoTurnoModal({
                   {currentService.name}
                 </span>
                 <span className="text-[11px] text-blue-700">
-                  Duración: {currentService.duration} min
+                  Duración: {effectiveService.duration} min
                 </span>
               </div>
               <div className="text-right">
                 <span className="text-sm font-extrabold text-blue-900">
-                  ${currentService.price.toLocaleString("es-AR")}
+                  ${effectiveService.price.toLocaleString("es-AR")}
                 </span>
               </div>
             </div>

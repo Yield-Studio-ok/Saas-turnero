@@ -255,9 +255,19 @@ type ApiAppointment = {
   updatedAt: string;
   service: { name: string; duration: number; price: number };
   employee: { name: string };
+  effectiveDuration?: number;
+  effectivePrice?: number;
 };
 
 type StaffMember = { id: string; name: string };
+
+function durationFromRange(startTime: string, endTime: string): number | undefined {
+  const [sh, sm] = startTime.split(":").map(Number);
+  const [eh, em] = endTime.split(":").map(Number);
+  if ([sh, sm, eh, em].some((n) => !Number.isFinite(n))) return undefined;
+  const diff = eh * 60 + em - (sh * 60 + sm);
+  return diff > 0 ? diff : undefined;
+}
 
 /**
  * Servicio cliente para comunicación con los endpoints de turnos en el backend NestJS (Ticket 28 y 21).
@@ -282,8 +292,11 @@ export class AppointmentsService {
       tenantId: appointment.businessId,
       employeeName: appointment.employee.name,
       serviceName: appointment.service.name,
-      duration: appointment.service.duration,
-      price: appointment.service.price,
+      duration:
+        appointment.effectiveDuration ??
+        durationFromRange(appointment.startTime, appointment.endTime) ??
+        appointment.service.duration,
+      price: appointment.effectivePrice ?? appointment.service.price,
       customerPhone: appointment.customerPhone ?? undefined,
       notes: appointment.notes ?? undefined,
     }));

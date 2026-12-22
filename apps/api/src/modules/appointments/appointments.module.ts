@@ -1,5 +1,7 @@
 import { Module } from "@nestjs/common";
 import { AppointmentsService } from "./appointments.service";
+import { ClientRecordsController } from "./client-records.controller";
+import { ClientRecordsService } from "./client-records.service";
 import { AppointmentsController } from "./appointments.controller";
 import { AppointmentManagementController } from "./appointment-management.controller";
 import { AppointmentNotificationsService } from "./appointment-notifications.service";
@@ -12,12 +14,18 @@ import { RewardsService } from "../rewards/rewards.service";
 
 @Module({
   imports: [PrismaModule, AuthModule],
-  controllers: [AppointmentsController, AppointmentManagementController, RewardsController],
+  controllers: [
+    AppointmentsController,
+    AppointmentManagementController,
+    RewardsController,
+    ClientRecordsController,
+  ],
   providers: [
     AppointmentsService,
     AppointmentManagementService,
     AppointmentNotificationsService,
     RewardsService,
+    ClientRecordsService,
   ],
   exports: [AppointmentsService],
 })

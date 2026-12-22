@@ -87,6 +87,10 @@ describe("Appointments", () => {
         findMany: jest.fn().mockResolvedValue([{ startTime: "09:00", endTime: "20:00" }]),
       },
       employeeBlock: { findMany: jest.fn().mockResolvedValue([]) },
+      employeeService: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
       business: {
         findUnique: jest.fn().mockResolvedValue({ id: "biz-1" }),
         findFirst: jest.fn().mockResolvedValue({
@@ -206,7 +210,7 @@ describe("Appointments", () => {
 
       expect(mockPrisma.service.findUnique).toHaveBeenCalledWith({
         where: { id: "srv-1", businessId: "biz-1", deletedAt: null },
-        select: { duration: true },
+        select: { duration: true, price: true },
       });
       expect(mockPrisma.appointment.create).toHaveBeenCalledWith({
         data: {
@@ -338,6 +342,118 @@ describe("Appointments", () => {
         service.getAppointmentsByBusiness(employee, "biz-1", date, "emp-colleague"),
       ).rejects.toThrow(ForbiddenException);
       expect(mockPrisma.appointment.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("EmployeeService assignments (TURN-140)", () => {
+    const baseDto = {
+      businessId: "biz-1",
+      employeeId: "emp-1",
+      serviceId: "srv-color",
+      date: "2026-10-12",
+      startTime: "09:00",
+      endTime: "10:00",
+      customerName: "Lucía",
+      customerEmail: "lucia@fixture.test",
+    };
+
+    beforeEach(() => {
+      mockPrisma.service.findUnique.mockResolvedValue({ duration: 60, price: 15000 });
+      mockPrisma.schedule.findMany.mockResolvedValue([{ startTime: "09:00", endTime: "12:00" }]);
+    });
+
+    it("keeps backwards compatibility when a service has no active EmployeeService assignments", async () => {
+      mockPrisma.employeeService.findMany.mockResolvedValue([]);
+
+      const slots = await service.getAvailableSlots(baseDto.date, "emp-any", "srv-color");
+      expect(slots).toEqual([
+        { startTime: "09:00", endTime: "10:00" },
+        { startTime: "10:00", endTime: "11:00" },
+        { startTime: "11:00", endTime: "12:00" },
+      ]);
+
+      const created = await service.createAppointment(baseDto);
+      expect(created.effectiveDuration).toBe(60);
+      expect(created.effectivePrice).toBe(15000);
+    });
+
+    it("applies customDuration and customPrice for enabled professionals in slots and booking", async () => {
+      mockPrisma.employeeService.findMany.mockResolvedValue([
+        { employeeId: "emp-1", customDuration: 90, customPrice: 25000 },
+      ]);
+
+      const slots = await service.getAvailableSlots(baseDto.date, "emp-1", "srv-color");
+      expect(slots).toEqual([
+        { startTime: "09:00", endTime: "10:30" },
+        { startTime: "10:30", endTime: "12:00" },
+      ]);
+
+      await expect(service.createAppointment(baseDto)).rejects.toThrow(BadRequestException);
+
+      const created = await service.createAppointment({ ...baseDto, endTime: "10:30" });
+      expect(created.effectiveDuration).toBe(90);
+      expect(created.effectivePrice).toBe(25000);
+    });
+
+    it("falls back to base duration/price when an assignment leaves overrides null", async () => {
+      mockPrisma.employeeService.findMany.mockResolvedValue([
+        { employeeId: "emp-1", customDuration: null, customPrice: 22000 },
+      ]);
+
+      const created = await service.createAppointment(baseDto);
+      expect(created.effectiveDuration).toBe(60);
+      expect(created.effectivePrice).toBe(22000);
+    });
+
+    it("filters out and rejects unenabled professionals once a service has active assignments", async () => {
+      mockPrisma.employeeService.findMany.mockResolvedValue([
+        { employeeId: "emp-colorista", customDuration: 90, customPrice: 25000 },
+      ]);
+
+      await expect(service.getAvailableSlots(baseDto.date, "emp-1", "srv-color")).resolves.toEqual(
+        [],
+      );
+      await expect(service.createAppointment(baseDto)).rejects.toThrow(BadRequestException);
+      await expect(service.createStaffAppointment(owner, baseDto)).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(mockPrisma.appointment.create).not.toHaveBeenCalled();
+    });
+
+    it("uses customDuration when rescheduling an existing appointment", async () => {
+      mockPrisma.appointment.findUnique.mockResolvedValue({
+        id: "appt-1",
+        businessId: "biz-1",
+        employeeId: "emp-1",
+        serviceId: "srv-color",
+        date: "2026-10-12",
+        startTime: "09:00",
+        endTime: "10:30",
+        status: "confirmed",
+        service: { id: "srv-color", duration: 60, price: 15000 },
+      });
+      mockPrisma.appointmentNotification = {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      };
+      mockPrisma.employeeService.findMany.mockResolvedValue([
+        { employeeId: "emp-1", customDuration: 90, customPrice: 25000 },
+      ]);
+
+      await expect(
+        service.reschedule(owner, "appt-1", {
+          date: "2026-10-12",
+          startTime: "10:00",
+          endTime: "11:00",
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.reschedule(owner, "appt-1", {
+          date: "2026-10-12",
+          startTime: "10:30",
+          endTime: "12:00",
+        }),
+      ).resolves.toMatchObject({ startTime: "10:30", endTime: "12:00" });
     });
   });
 });

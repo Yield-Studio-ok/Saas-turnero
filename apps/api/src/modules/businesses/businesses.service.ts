@@ -17,6 +17,21 @@ import {
   ownedBusiness,
 } from "../profile-media/business-media";
 
+const PUBLIC_SERVICES_QUERY = {
+  where: { deletedAt: null },
+  include: {
+    employeeServices: {
+      where: { isActive: true },
+      select: {
+        employeeId: true,
+        customDuration: true,
+        customPrice: true,
+        isActive: true,
+      },
+    },
+  },
+} as const;
+
 type StoredBranding = {
   bookingTheme: Prisma.JsonValue;
   imageUrls: string[];
@@ -193,7 +208,7 @@ export class BusinessesService {
           const storedBusiness = await this.prisma.business.findUnique({
             where: { id: tenantId },
             select: {
-              services: { where: { deletedAt: null } },
+              services: PUBLIC_SERVICES_QUERY,
               media: businessMediaSelection,
               bookingTheme: true,
               imageUrls: true,
@@ -213,6 +228,7 @@ export class BusinessesService {
                 duration: service.duration,
                 price: service.price,
                 category: "General",
+                employeeServices: service.employeeServices ?? [],
               })),
             );
           } else {
@@ -302,7 +318,7 @@ export class BusinessesService {
         ],
       },
       include: {
-        services: { where: { deletedAt: null } },
+        services: PUBLIC_SERVICES_QUERY,
         employees: true,
         media: businessMediaSelection,
       },
@@ -311,7 +327,7 @@ export class BusinessesService {
     if (!business) {
       const allBusinesses = await this.prisma.business.findMany({
         include: {
-          services: { where: { deletedAt: null } },
+          services: PUBLIC_SERVICES_QUERY,
           employees: true,
           media: businessMediaSelection,
         },
@@ -369,6 +385,7 @@ export class BusinessesService {
         duration: s.duration,
         price: s.price,
         category: (s as any).category || "General",
+        employeeServices: s.employeeServices ?? [],
       })),
       employees: employees.map((e) => ({
         id: e.id,

@@ -1,7 +1,8 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Req, Query } from "@nestjs/common";
+import { Controller, Get, Post, Put, Body, Patch, Param, Delete, Req, Query } from "@nestjs/common";
 import { EmployeesService } from "./employees.service";
 import { CreateEmployeeDto } from "./dto/create-employee.dto";
 import { UpdateEmployeeDto } from "./dto/update-employee.dto";
+import { UpdateEmployeeServicesDto } from "./dto/update-employee-services.dto";
 import { ApiBearerAuth, ApiTags, ApiOperation, ApiQuery } from "@nestjs/swagger";
 import { Request } from "express";
 import { Public } from "../auth/public.decorator";
@@ -34,6 +35,24 @@ export class EmployeesController {
   findAll(@Req() req: Request, @Query("businessId") businessId: string) {
     const user = req.user as AuthUser;
     return this.employeesService.findAllByBusiness(user.uid, businessId);
+  }
+
+  @Get(":id/services")
+  @ApiOperation({ summary: "Get service assignments for an employee" })
+  getServices(@Req() req: Request, @Param("id") id: string) {
+    return this.employeesService.getEmployeeServices(req.user, id);
+  }
+
+  @Put(":id/services")
+  @ApiOperation({
+    summary: "Configure services, custom duration, and custom price for an employee",
+  })
+  updateServices(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() dto: UpdateEmployeeServicesDto,
+  ) {
+    return this.employeesService.updateEmployeeServices(req.user, id, dto);
   }
 
   @Get(":id")

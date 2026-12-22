@@ -19,12 +19,27 @@ import {
   Phone,
 } from "lucide-react";
 
+interface ServiceEmployeeOverride {
+  employeeId: string;
+  customDuration: number | null;
+  customPrice: number | null;
+  isActive: boolean;
+}
+
+interface EmployeeServiceOverride {
+  serviceId: string;
+  customDuration: number | null;
+  customPrice: number | null;
+  isActive: boolean;
+}
+
 interface Service {
   id: string;
   name: string;
   price: number;
   duration: number;
   description?: string;
+  employeeServices?: ServiceEmployeeOverride[];
 }
 
 interface Employee {
@@ -32,6 +47,24 @@ interface Employee {
   name: string;
   role?: string;
   avatarUrl?: string;
+  employeeServices?: EmployeeServiceOverride[];
+}
+
+function resolveServiceOffer(service: Service | undefined, employeeId: string) {
+  if (!service) return { allowed: false, duration: 0, price: 0 };
+  const active = (service.employeeServices ?? []).filter((entry) => entry.isActive);
+  if (active.length === 0) {
+    return { allowed: true, duration: service.duration, price: service.price };
+  }
+  const match = active.find((entry) => entry.employeeId === employeeId);
+  if (!match) {
+    return { allowed: false, duration: service.duration, price: service.price };
+  }
+  return {
+    allowed: true,
+    duration: match.customDuration ?? service.duration,
+    price: match.customPrice ?? service.price,
+  };
 }
 
 interface TimeSlot {
@@ -118,12 +151,34 @@ export default function BookAppointmentPage() {
           : null;
         if (savedDraft) sessionStorage.removeItem(draftKey);
 
+        const normalizedServices = (data.services ?? []).map((service) => {
+          if (service.employeeServices !== undefined) return service;
+          const fromEmployees: ServiceEmployeeOverride[] = professionals.flatMap((employee) =>
+            (employee.employeeServices ?? [])
+              .filter((entry) => entry.isActive && entry.serviceId === service.id)
+              .map((entry) => ({
+                employeeId: employee.id,
+                customDuration: entry.customDuration,
+                customPrice: entry.customPrice,
+                isActive: entry.isActive,
+              })),
+          );
+          return { ...service, employeeServices: fromEmployees };
+        });
+
         const serviceId = draft?.serviceId ?? params.get("serviceId");
         const employeeId = draft?.employeeId ?? params.get("employeeId");
-        if (serviceId && data.services?.some((service) => service.id === serviceId)) {
-          setSelectedService(serviceId);
+        const matchedService = serviceId
+          ? normalizedServices.find((service) => service.id === serviceId)
+          : undefined;
+        if (matchedService) {
+          setSelectedService(matchedService.id);
           setStep(2);
-          if (employeeId && professionals.some((employee) => employee.id === employeeId)) {
+          if (
+            employeeId &&
+            professionals.some((employee) => employee.id === employeeId) &&
+            resolveServiceOffer(matchedService, employeeId).allowed
+          ) {
             setSelectedEmployee(employeeId);
             setStep(3);
             if (draft) {
@@ -134,7 +189,7 @@ export default function BookAppointmentPage() {
             }
           }
         }
-        setProfile({ ...data, employees: professionals });
+        setProfile({ ...data, services: normalizedServices, employees: professionals });
       })
       .catch(() => {
         if (!controller.signal.aborted) setProfileError(true);
@@ -243,7 +298,7 @@ export default function BookAppointmentPage() {
         setBookingError(error.message);
         setSelectedOffer(null);
         setRewardAttempt((attempt) => attempt + 1);
-      } else if (error instanceof ApiError && error.status === 400 && whatsappOptIn) {
+      } else if (error instanceof ApiError && error.status === 400) {
         setBookingError(error.message);
       } else if (error instanceof ApiError && error.status === 401) {
         setBookingError("Tu sesión venció. Iniciá sesión para confirmar el turno.");
@@ -258,7 +313,11 @@ export default function BookAppointmentPage() {
 
   const isDark = theme.themeMode === "dark";
   const chosenService = services.find((s) => s.id === selectedService);
-  const chosenEmployee = employees.find((e) => e.id === selectedEmployee);
+  const eligibleEmployees = chosenService
+    ? employees.filter((emp) => resolveServiceOffer(chosenService, emp.id).allowed)
+    : employees;
+  const chosenEmployee = eligibleEmployees.find((e) => e.id === selectedEmployee);
+  const effectiveOffer = resolveServiceOffer(chosenService, selectedEmployee);
 
   const stepsList = [
     { num: 1, label: "Servicio" },
@@ -426,6 +485,12 @@ export default function BookAppointmentPage() {
                       key={srv.id}
                       onClick={() => {
                         setSelectedService(srv.id);
+                        if (
+                          selectedEmployee &&
+                          !resolveServiceOffer(srv, selectedEmployee).allowed
+                        ) {
+                          setSelectedEmployee("");
+                        }
                         setSelectedTime(null);
                         setBookingError("");
                       }}
@@ -511,9 +576,12 @@ export default function BookAppointmentPage() {
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {employees.length === 0 && <p>No hay profesionales disponibles para reservar.</p>}
-                {employees.map((emp) => {
+                {eligibleEmployees.length === 0 && (
+                  <p>No hay profesionales habilitados para este servicio.</p>
+                )}
+                {eligibleEmployees.map((emp) => {
                   const isSelected = selectedEmployee === emp.id;
+                  const offer = resolveServiceOffer(chosenService, emp.id);
                   return (
                     <div
                       key={emp.id}
@@ -552,6 +620,11 @@ export default function BookAppointmentPage() {
                         >
                           {emp.role || "Especialista"}
                         </p>
+                        {chosenService && (
+                          <p className="text-xs font-semibold mt-1">
+                            {offer.duration} min · ${offer.price.toLocaleString("es-AR")}
+                          </p>
+                        )}
                       </div>
                       <div
                         style={{
@@ -747,10 +820,14 @@ export default function BookAppointmentPage() {
                     {selectedDate} a las {selectedTime?.startTime} hs
                   </span>
                 </div>
+                <div className="flex justify-between">
+                  <span className={isDark ? "text-slate-400" : "text-slate-500"}>Duración:</span>
+                  <span className="font-bold">{effectiveOffer.duration} min</span>
+                </div>
                 <div className="flex justify-between pt-2 border-t border-dashed border-slate-300 dark:border-slate-700">
                   <span className="font-bold">Total a abonar:</span>
                   <span className="font-black text-base" style={{ color: theme.primaryColor }}>
-                    ${chosenService?.price.toLocaleString("es-AR")}
+                    ${effectiveOffer.price.toLocaleString("es-AR")}
                   </span>
                 </div>
               </div>
