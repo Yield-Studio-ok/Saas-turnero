@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsOptional, IsNumber, IsIn } from "class-validator";
+import { IsString, IsNotEmpty, IsOptional, IsNumber, IsIn, IsBoolean } from "class-validator";
 import { Type } from "class-transformer";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 
@@ -54,6 +54,10 @@ export class CreateAppointmentDto {
   @IsString()
   @IsOptional()
   customerPhone?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  whatsappOptIn?: boolean;
 
   @ApiPropertyOptional({ description: "Notes or comments" })
   @IsString()

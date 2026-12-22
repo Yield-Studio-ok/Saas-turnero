@@ -191,7 +191,20 @@ describe("BusinessesService & BusinessesController - Public Query", () => {
       expect(mockPrisma.business.findUnique).toHaveBeenCalledWith({
         where: { id: "tenant-123" },
         select: expect.objectContaining({
-          services: { where: { deletedAt: null } },
+          services: {
+            where: { deletedAt: null },
+            include: {
+              employeeServices: {
+                where: { isActive: true },
+                select: {
+                  employeeId: true,
+                  customDuration: true,
+                  customPrice: true,
+                  isActive: true,
+                },
+              },
+            },
+          },
           media: {
             select: { id: true, kind: true, position: true },
             orderBy: { position: "asc" },
@@ -241,7 +254,20 @@ describe("BusinessesService & BusinessesController - Public Query", () => {
           ],
         },
         include: expect.objectContaining({
-          services: { where: { deletedAt: null } },
+          services: {
+            where: { deletedAt: null },
+            include: {
+              employeeServices: {
+                where: { isActive: true },
+                select: {
+                  employeeId: true,
+                  customDuration: true,
+                  customPrice: true,
+                  isActive: true,
+                },
+              },
+            },
+          },
           employees: true,
         }),
       });

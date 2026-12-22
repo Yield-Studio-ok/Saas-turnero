@@ -61,6 +61,7 @@ class CreateCustomerAppointmentDto extends PickType(CreateAppointmentDto, [
   "startTime",
   "endTime",
   "customerPhone",
+  "whatsappOptIn",
   "notes",
   "expectedPaymentMethod",
 ] as const) {

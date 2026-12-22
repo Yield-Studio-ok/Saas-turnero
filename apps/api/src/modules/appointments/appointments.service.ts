@@ -18,6 +18,12 @@ import {
 } from "../../utils/availability.engine";
 import { clipToSalonHours, getSalonHours } from "../../utils/salon-hours";
 import { appointmentHasEnded } from "../../utils/salon-clock";
+import {
+  appointmentStart,
+  enqueueWhatsAppNotifications,
+  normalizeWhatsAppPhone,
+  reminderDueAt,
+} from "./appointment-notification-queue";
 import { lockEmployeeSchedule } from "../../utils/employee-schedule-lock";
 import type { AuthUser } from "../auth/auth.types";
 
@@ -37,6 +43,29 @@ const ACTIVE_APPOINTMENT_STATUS = {
 } satisfies Prisma.StringFilter;
 
 const TIME_RANGE_FIELDS = { startTime: true, endTime: true } as const;
+const localClock = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Argentina/Buenos_Aires",
+  dateStyle: "short",
+  timeStyle: "short",
+});
+
+export type AppointmentManagementAccess = { appointmentId: string; businessId: string };
+type AppointmentActor = AuthUser | AppointmentManagementAccess | undefined;
+
+function canManageByLink({
+  date,
+  startTime,
+  status,
+}: {
+  date: string;
+  startTime: string;
+  status: string;
+}) {
+  return (
+    ![...COMPLETED_STATUSES, ...CANCELLED_STATUSES].includes(status.toLowerCase()) &&
+    `${date} ${startTime}` > localClock.format(new Date())
+  );
+}
 
 @Injectable()
 export class AppointmentsService {
@@ -157,10 +186,38 @@ export class AppointmentsService {
   ) {
     const service = await db.service.findUnique({
       where: { id: serviceId, businessId, deletedAt: null },
-      select: { duration: true },
+      select: { duration: true, price: true },
     });
     if (!service) throw new NotFoundException("Service not found in this business");
     return service;
+  }
+
+  private async resolveEmployeeService(
+    db: Prisma.TransactionClient,
+    businessId: string,
+    employeeId: string,
+    serviceId: string,
+  ) {
+    const service = await this.getBookableService(db, businessId, serviceId);
+    const activeAssignments = await db.employeeService.findMany({
+      where: { businessId, serviceId, isActive: true },
+      select: { employeeId: true, customDuration: true, customPrice: true },
+    });
+
+    if (activeAssignments.length === 0) {
+      return { allowed: true, duration: service.duration, price: service.price };
+    }
+
+    const assignment = activeAssignments.find((entry) => entry.employeeId === employeeId);
+    if (!assignment) {
+      return { allowed: false, duration: service.duration, price: service.price };
+    }
+
+    return {
+      allowed: true,
+      duration: assignment.customDuration ?? service.duration,
+      price: assignment.customPrice ?? service.price,
+    };
   }
 
   async createAppointment(
@@ -169,6 +226,11 @@ export class AppointmentsService {
   ) {
     const businessId = this.getBookingBusinessId(dto);
     const { employeeId, serviceId, date, startTime, endTime } = dto;
+    if (dto.whatsappOptIn && !normalizeWhatsAppPhone(dto.customerPhone)) {
+      throw new BadRequestException(
+        "Para avisos por WhatsApp, ingresá un teléfono con código de país.",
+      );
+    }
     if (!employeeId || !serviceId) {
       throw new BadRequestException("employeeId and serviceId are required");
     }
@@ -188,8 +250,11 @@ export class AppointmentsService {
         if (!business) throw new NotFoundException("Business not found");
         await lockEmployeeSchedule(tx, businessId, employeeId);
 
-        const service = await this.getBookableService(tx, businessId, serviceId);
-        if (timeToMinutes(endTime) - timeToMinutes(startTime) !== service.duration) {
+        const resolved = await this.resolveEmployeeService(tx, businessId, employeeId, serviceId);
+        if (!resolved.allowed) {
+          throw new BadRequestException("El profesional seleccionado no realiza este servicio.");
+        }
+        if (timeToMinutes(endTime) - timeToMinutes(startTime) !== resolved.duration) {
           throw new BadRequestException("The time range must match the service duration");
         }
 
@@ -234,6 +299,7 @@ export class AppointmentsService {
           },
           include: { service: true, employee: true },
         });
+        if (dto.whatsappOptIn) await enqueueWhatsAppNotifications(tx, appointment);
         if (appointment.redeemedPoints && customerAccountId) {
           await tx.rewardMovement.create({
             data: {
@@ -245,7 +311,11 @@ export class AppointmentsService {
             },
           });
         }
-        return appointment;
+        return {
+          ...appointment,
+          effectiveDuration: resolved.duration,
+          effectivePrice: resolved.price,
+        };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
@@ -263,7 +333,13 @@ export class AppointmentsService {
     });
     if (!employee) throw new NotFoundException("Employee not found");
 
-    const service = await this.getBookableService(this.prisma, employee.businessId, serviceId);
+    const resolved = await this.resolveEmployeeService(
+      this.prisma,
+      employee.businessId,
+      employeeId,
+      serviceId,
+    );
+    if (!resolved.allowed) return [];
     const availability = await this.loadAvailability(
       this.prisma,
       employee.businessId,
@@ -271,7 +347,7 @@ export class AppointmentsService {
       date,
       dayOfWeek,
     );
-    return calculateAvailableSlots({ ...availability, serviceDuration: service.duration });
+    return calculateAvailableSlots({ ...availability, serviceDuration: resolved.duration });
   }
 
   async getBookedSlots(businessId: string, date: string, employeeId?: string) {
@@ -326,7 +402,7 @@ export class AppointmentsService {
       throw new ForbiddenException("You do not have access to this employee agenda");
     }
 
-    return this.prisma.appointment.findMany({
+    const appointments = await this.prisma.appointment.findMany({
       where: {
         ...this.businessAppointments(businessId),
         employeeId: scope.employee?.id ?? employeeId,
@@ -334,6 +410,31 @@ export class AppointmentsService {
       },
       include: { service: true, employee: true },
       orderBy: [{ date: "asc" }, { startTime: "asc" }],
+    });
+    if (appointments.length === 0) return appointments;
+
+    const overrides = await this.prisma.employeeService.findMany({
+      where: {
+        businessId,
+        isActive: true,
+        employeeId: { in: [...new Set(appointments.map((a) => a.employeeId))] },
+        serviceId: { in: [...new Set(appointments.map((a) => a.serviceId))] },
+      },
+      select: { employeeId: true, serviceId: true, customDuration: true, customPrice: true },
+    });
+    const overrideByPair = new Map(
+      overrides.map((entry) => [`${entry.employeeId}:${entry.serviceId}`, entry]),
+    );
+    return appointments.map((appointment) => {
+      const override = overrideByPair.get(`${appointment.employeeId}:${appointment.serviceId}`);
+      const slotMinutes = isTimeRange(appointment)
+        ? timeToMinutes(appointment.endTime) - timeToMinutes(appointment.startTime)
+        : null;
+      return {
+        ...appointment,
+        effectiveDuration: slotMinutes ?? override?.customDuration ?? appointment.service.duration,
+        effectivePrice: override?.customPrice ?? appointment.service.price,
+      };
     });
   }
 
@@ -362,13 +463,76 @@ export class AppointmentsService {
     return scopedAppointment;
   }
 
+  private async findManagedAppointment(
+    access: AppointmentManagementAccess,
+    db: Prisma.TransactionClient,
+  ) {
+    const appointment = await db.appointment.findUnique({
+      where: { id: access.appointmentId, ...this.businessAppointments(access.businessId) },
+      include: {
+        service: true,
+        employee: { select: { name: true } },
+        business: { select: { name: true } },
+      },
+    });
+    if (!appointment) throw new NotFoundException("No encontramos el turno de este enlace.");
+    return appointment;
+  }
+
+  async getManagedAppointment(access: AppointmentManagementAccess) {
+    const appointment = await this.findManagedAppointment(access, this.prisma);
+    const { date, startTime, endTime, status, business, employee, service } = appointment;
+    return {
+      date,
+      startTime,
+      endTime,
+      status,
+      business,
+      employee,
+      service: { name: service.name },
+      canManage: canManageByLink(appointment),
+    };
+  }
+
+  async getManagedAppointmentSlots(access: AppointmentManagementAccess, date: string) {
+    const appointment = await this.findManagedAppointment(access, this.prisma);
+    if (!canManageByLink(appointment))
+      throw new ConflictException("El turno ya no se puede modificar.");
+    const day = bookingDayOfWeek(date);
+    if (!Number.isFinite(day)) throw new BadRequestException("Fecha inválida.");
+    const { businessId, employeeId, serviceId } = appointment;
+    const resolved = await this.resolveEmployeeService(
+      this.prisma,
+      businessId,
+      employeeId,
+      serviceId,
+    );
+    if (!resolved.allowed) return [];
+    const availability = await this.loadAvailability(
+      this.prisma,
+      businessId,
+      employeeId,
+      date,
+      day,
+      appointment.id,
+    );
+    const now = localClock.format(new Date());
+    return calculateAvailableSlots({ ...availability, serviceDuration: resolved.duration }).filter(
+      ({ startTime }) => `${date} ${startTime}` > now,
+    );
+  }
+
   private async lockedAppointment(
     tx: Prisma.TransactionClient,
-    user: AuthUser | undefined,
+    user: AppointmentActor,
     id: string,
     customerAllowed: boolean,
   ) {
     await tx.$queryRaw`SELECT id FROM appointments WHERE id = ${id} FOR UPDATE`;
+    if (user && "appointmentId" in user) {
+      if (user.appointmentId !== id) throw new ForbiddenException();
+      return this.findManagedAppointment(user, tx);
+    }
     if (customerAllowed && user?.role === "user") {
       const appointment = await tx.appointment.findFirst({
         where: { id, customerAccountId: user.uid },
@@ -413,11 +577,14 @@ export class AppointmentsService {
     });
   }
 
-  async cancelAppointment(user: AuthUser | undefined, id: string, reason?: string) {
+  async cancelAppointment(user: AppointmentActor, id: string, reason?: string) {
     return this.prisma.$transaction(async (tx) => {
       const appointment = await this.lockedAppointment(tx, user, id, false);
       const status = appointment.status.toLowerCase();
       if (CANCELLED_STATUSES.includes(status)) return appointment;
+      if (user && "appointmentId" in user && !canManageByLink(appointment)) {
+        throw new ConflictException("El turno ya no se puede modificar.");
+      }
       if (COMPLETED_STATUSES.includes(status))
         throw new ConflictException("El turno ya fue completado.");
       if (appointment.customerAccountId && appointment.redeemedPoints) {
@@ -434,9 +601,22 @@ export class AppointmentsService {
       if (appointment.customerEmail) {
         const customer = await tx.user.findUnique({ where: { email: appointment.customerEmail } });
         if (customer) {
+          const assignment = await tx.employeeService.findUnique({
+            where: {
+              employeeId_serviceId: {
+                employeeId: appointment.employeeId,
+                serviceId: appointment.serviceId,
+              },
+            },
+            select: { isActive: true, customPrice: true },
+          });
+          const creditPrice =
+            assignment?.isActive && assignment.customPrice != null
+              ? assignment.customPrice
+              : appointment.service.price;
           await tx.user.update({
             where: { id: customer.id },
-            data: { credits: { increment: Math.round(appointment.service.price) } },
+            data: { credits: { increment: Math.round(creditPrice) } },
           });
         }
       }
@@ -448,7 +628,7 @@ export class AppointmentsService {
   }
 
   async reschedule(
-    user: AuthUser | undefined,
+    user: AppointmentActor,
     id: string,
     slot: { date: string; startTime: string; endTime: string },
   ) {
@@ -459,13 +639,24 @@ export class AppointmentsService {
       const appointment = await this.lockedAppointment(tx, user, id, true);
       const { businessId, employeeId, serviceId } = appointment;
       if (
+        user &&
+        "appointmentId" in user &&
+        (!canManageByLink(appointment) ||
+          `${slot.date} ${slot.startTime}` <= localClock.format(new Date()))
+      ) {
+        throw new ConflictException("El turno o el horario elegido ya no se puede modificar.");
+      }
+      if (
         [...CANCELLED_STATUSES, ...COMPLETED_STATUSES].includes(appointment.status.toLowerCase())
       ) {
         throw new ConflictException("El turno ya finalizó.");
       }
       await lockEmployeeSchedule(tx, businessId, employeeId);
-      const service = await this.getBookableService(tx, businessId, serviceId);
-      if (timeToMinutes(slot.endTime) - timeToMinutes(slot.startTime) !== service.duration) {
+      const resolved = await this.resolveEmployeeService(tx, businessId, employeeId, serviceId);
+      if (!resolved.allowed) {
+        throw new BadRequestException("El profesional seleccionado no realiza este servicio.");
+      }
+      if (timeToMinutes(slot.endTime) - timeToMinutes(slot.startTime) !== resolved.duration) {
         throw new BadRequestException("La duración debe coincidir con el servicio.");
       }
       const availability = await this.loadAvailability(
@@ -478,10 +669,15 @@ export class AppointmentsService {
       );
       if (!canBookTimeSlot(slot, availability))
         throw new ConflictException("El horario ya no está disponible.");
-      return tx.appointment.update({
+      const updated = await tx.appointment.update({
         where: { id },
         data: { date: slot.date, startTime: slot.startTime, endTime: slot.endTime },
       });
+      await tx.appointmentNotification.updateMany({
+        where: { appointmentId: id, kind: "reminder", processedAt: null },
+        data: { dueAt: reminderDueAt(appointmentStart(slot.date, slot.startTime)) },
+      });
+      return updated;
     });
   }
 

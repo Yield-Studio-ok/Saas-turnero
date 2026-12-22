@@ -34,12 +34,36 @@ export class ServicesService {
     await this.checkBusinessOwnership(userId, businessId);
     return this.prisma.service.findMany({
       where: { businessId, ...(includeTrashed ? {} : { deletedAt: null }) },
+      include: {
+        employeeServices: {
+          select: {
+            id: true,
+            employeeId: true,
+            customDuration: true,
+            customPrice: true,
+            isActive: true,
+          },
+        },
+      },
     });
   }
 
   async findPublicByBusiness(businessId: string) {
     if (!businessId) throw new BadRequestException("A business ID is required");
-    return this.prisma.service.findMany({ where: { businessId, deletedAt: null } });
+    return this.prisma.service.findMany({
+      where: { businessId, deletedAt: null },
+      include: {
+        employeeServices: {
+          where: { isActive: true },
+          select: {
+            employeeId: true,
+            customDuration: true,
+            customPrice: true,
+            isActive: true,
+          },
+        },
+      },
+    });
   }
 
   async findOne(userId: string, id: string) {
