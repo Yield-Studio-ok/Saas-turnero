@@ -40,9 +40,11 @@ export function BookingCalendar({
 
   const previousMonth = dateKey(year, month - 1, 1).slice(0, 7);
   const nextMonth = dateKey(year, month + 1, 1).slice(0, 7);
+  const focusStyle =
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1";
   const buttonStyle = isDark
-    ? "border-slate-700 bg-slate-900 hover:bg-slate-700"
-    : "border-slate-200 bg-white hover:bg-slate-100";
+    ? "border-slate-700 bg-slate-900 text-slate-100 hover:bg-slate-700"
+    : "border-slate-200 bg-white text-slate-900 hover:bg-slate-100";
 
   function chooseDate(date: string) {
     setVisibleMonth(date.slice(0, 7));
@@ -57,23 +59,29 @@ export function BookingCalendar({
 
   return (
     <section aria-label="Fecha del turno" className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Seleccioná el día</h3>
         <div className="flex gap-1.5">
           {[
             { label: "Hoy", date: today },
             { label: "Mañana", date: tomorrow },
-          ].map(({ label, date }) => (
-            <button
-              key={date}
-              type="button"
-              onClick={() => chooseDate(date)}
-              aria-pressed={value === date}
-              className={`min-h-11 rounded-lg border px-2 text-xs font-semibold ${buttonStyle}`}
-            >
-              {label}
-            </button>
-          ))}
+          ].map(({ label, date }) => {
+            const isSelected = value === date;
+            return (
+              <button
+                key={date}
+                type="button"
+                onClick={() => chooseDate(date)}
+                aria-pressed={isSelected}
+                style={isSelected ? accent : undefined}
+                className={`min-h-11 cursor-pointer rounded-lg border px-3 text-xs font-semibold transition ${focusStyle} ${
+                  isSelected ? "border-transparent shadow-xs" : buttonStyle
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
       </div>
       <div
@@ -85,9 +93,13 @@ export function BookingCalendar({
             aria-label="Mes anterior"
             disabled={previousMonth < today.slice(0, 7)}
             onClick={() => setVisibleMonth(previousMonth)}
-            className={`inline-flex size-11 items-center justify-center rounded-lg border disabled:opacity-35 ${buttonStyle}`}
+            className={`inline-flex size-11 cursor-pointer items-center justify-center rounded-lg border transition disabled:cursor-not-allowed ${focusStyle} ${
+              isDark
+                ? "disabled:border-slate-800 disabled:bg-slate-800/40 disabled:text-slate-500"
+                : "disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+            } ${buttonStyle}`}
           >
-            <ChevronLeft className="size-4" />
+            <ChevronLeft aria-hidden="true" className="size-4" />
           </button>
           <h4 aria-live="polite" className="text-sm font-bold capitalize">
             {monthLabel.format(first)}
@@ -96,9 +108,9 @@ export function BookingCalendar({
             type="button"
             aria-label="Mes siguiente"
             onClick={() => setVisibleMonth(nextMonth)}
-            className={`inline-flex size-11 items-center justify-center rounded-lg border ${buttonStyle}`}
+            className={`inline-flex size-11 cursor-pointer items-center justify-center rounded-lg border transition ${focusStyle} ${buttonStyle}`}
           >
-            <ChevronRight className="size-4" />
+            <ChevronRight aria-hidden="true" className="size-4" />
           </button>
         </div>
         <div className="mb-1 grid grid-cols-7 gap-1 text-center text-xs font-semibold">
@@ -124,7 +136,9 @@ export function BookingCalendar({
                 aria-label={dateLabel.format(Date.parse(date))}
                 onClick={() => chooseDate(date)}
                 style={selected ? accent : undefined}
-                className={`relative min-h-11 rounded-lg border text-sm font-semibold disabled:border-transparent disabled:bg-transparent disabled:opacity-40 ${selected ? "border-transparent" : buttonStyle}`}
+                className={`relative min-h-11 cursor-pointer rounded-lg border text-sm font-semibold transition disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:line-through ${focusStyle} ${
+                  isDark ? "disabled:text-slate-400" : "disabled:text-slate-600"
+                } ${selected ? "border-transparent" : buttonStyle}`}
               >
                 {day}
                 {date === today && !selected && (

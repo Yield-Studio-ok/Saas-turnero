@@ -63,21 +63,25 @@ function EmpleadoPerfil({ user, token }: { user: ExtendedUser; token: string }) 
   };
 
   return (
-    <div className="max-w-2xl bg-white p-8 rounded-2xl shadow-sm border border-gray-200">
+    <div className="max-w-2xl min-w-0 bg-white p-4 sm:p-8 rounded-2xl shadow-sm border border-gray-200">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-5 mb-6">
         <div>
           <h2 className="text-2xl font-bold text-gray-800">Mi Perfil</h2>
-          <p className="text-gray-500 text-sm mt-1">Administra tu nombre y la foto de tu cuenta.</p>
+          <p className="text-gray-600 text-sm mt-1">Administra tu nombre y la foto de tu cuenta.</p>
         </div>
         <div className="flex items-center gap-1.5 px-3 py-1 bg-blue-50 text-blue-700 rounded-full border border-blue-200 text-xs font-semibold">
-          <Shield className="w-3.5 h-3.5" />
+          <Shield aria-hidden="true" className="w-3.5 h-3.5" />
           <span>Empleado</span>
         </div>
       </div>
 
       {toastMessage && (
-        <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-700 text-sm font-medium flex items-center gap-2">
-          <Check className="w-5 h-5 text-green-500 shrink-0" />
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800 text-sm font-medium flex items-center gap-2"
+        >
+          <Check aria-hidden="true" className="w-5 h-5 text-green-600 shrink-0" />
           {toastMessage}
         </div>
       )}
@@ -85,36 +89,49 @@ function EmpleadoPerfil({ user, token }: { user: ExtendedUser; token: string }) 
       <form onSubmit={handleSubmit} className="space-y-6">
         <AccountAvatar />
         {formError && (
-          <p role="alert" className="text-sm text-red-700">
+          <p
+            role="alert"
+            className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
+          >
             {formError}
           </p>
         )}
 
         {/* Public Name */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
+          <label
+            htmlFor="employee-profile-name"
+            className="block text-sm font-medium text-gray-700 mb-1"
+          >
+            Nombre
+          </label>
           <input
+            id="employee-profile-name"
             type="text"
             required
             value={nombre}
             onChange={(e) => setNombre(e.target.value)}
-            className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
+            className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
             placeholder="Tu nombre completo"
           />
         </div>
 
         {/* Read-only Email */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
+          <label
+            htmlFor="employee-profile-email"
+            className="block text-sm font-medium text-gray-700 mb-1"
+          >
             Correo Electrónico (Cuenta)
           </label>
           <input
+            id="employee-profile-email"
             type="email"
             disabled
             value={user?.email || "empleado@turnero.com"}
-            className="w-full border border-gray-200 bg-gray-50 rounded-xl px-3.5 py-2.5 text-sm text-gray-500 cursor-not-allowed"
+            className="w-full border border-gray-200 bg-gray-50 rounded-xl px-3.5 py-2.5 text-sm text-gray-600 cursor-not-allowed"
           />
-          <p className="text-xs text-gray-400 mt-1">
+          <p className="text-xs text-gray-600 mt-1">
             El correo de acceso es gestionado por la administración del negocio.
           </p>
         </div>
@@ -123,7 +140,7 @@ function EmpleadoPerfil({ user, token }: { user: ExtendedUser; token: string }) 
           <button
             type="submit"
             disabled={saving}
-            className="px-6 py-2.5 text-sm font-semibold text-white bg-blue-600 rounded-xl hover:bg-blue-700 shadow-md transition disabled:opacity-50 flex items-center gap-2 cursor-pointer"
+            className="min-h-11 px-6 py-2.5 text-sm font-semibold text-white bg-blue-600 rounded-xl hover:bg-blue-700 shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:opacity-50 flex items-center gap-2 cursor-pointer"
           >
             {saving ? "Guardando..." : "Guardar Perfil"}
           </button>
@@ -166,6 +183,7 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
   const [bookingTheme, setBookingTheme] = useState(DEFAULT_BOOKING_THEME);
   const [media, setMedia] = useState<BusinessMedia[]>([]);
   const [loading, setLoading] = useState(true);
+  const [profileAttempt, setProfileAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [formError, setFormError] = useState("");
@@ -180,6 +198,8 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    setLoading(true);
+    setFormError("");
     apiFetch<ManagedBusinessProfile>("/businesses/my-profile", { token, signal: controller.signal })
       .then((profile) => {
         if (controller.signal.aborted) return;
@@ -202,19 +222,23 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
         });
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setFormError(error.message);
+        if (!controller.signal.aborted) {
+          setFormError(
+            error instanceof Error ? error.message : "No pudimos cargar el perfil del negocio.",
+          );
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [token]);
+  }, [token, profileAttempt]);
 
   const logo = media.find((image) => image.kind === "LOGO");
   const cover = media.find((image) => image.kind === "COVER");
   const gallery = media
     .filter((image) => image.kind === "GALLERY")
-    .sort((a, b) => a.position - b.position);
+    .toSorted((a, b) => a.position - b.position);
   const nextGalleryPosition = [1, 2, 3, 4, 5, 6].find(
     (position) => !gallery.some((image) => image.position === position),
   );
@@ -271,17 +295,43 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
     }
   };
 
+  const copyToClipboard = async (value: string, successMessage: string) => {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setFormError("");
+      setToastMessage(successMessage);
+      setTimeout(() => setToastMessage(null), 2500);
+    } catch {
+      setFormError("No pudimos copiar el enlace. Copialo manualmente desde el campo.");
+    }
+  };
+
   if (loading) {
-    return <div className="p-8 text-gray-500">Cargando perfil del local...</div>;
+    return (
+      <div role="status" className="p-8 text-sm font-medium text-gray-600">
+        Cargando perfil del local...
+      </div>
+    );
   }
 
   if (!business) {
     return (
       <div className="max-w-4xl space-y-4">
         <AccountAvatar />
-        <p role="alert" className="text-sm text-red-700">
-          {formError}
-        </p>
+        <div
+          role="alert"
+          className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+        >
+          <p className="font-medium">{formError || "No pudimos cargar los datos del negocio."}</p>
+          <button
+            type="button"
+            onClick={() => setProfileAttempt((attempt) => attempt + 1)}
+            className="min-h-10 cursor-pointer rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-800 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+          >
+            Reintentar
+          </button>
+        </div>
       </div>
     );
   }
@@ -297,14 +347,18 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
           </p>
         </div>
         <div className="flex items-center gap-1.5 px-3 py-1 bg-indigo-50 text-indigo-700 rounded-full border border-indigo-200 text-xs font-semibold">
-          <Shield className="w-3.5 h-3.5" />
+          <Shield aria-hidden="true" className="w-3.5 h-3.5" />
           <span>{user?.role === "superadmin" ? "Superadmin" : "Dueño del Negocio"}</span>
         </div>
       </div>
 
       {toastMessage && (
-        <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-700 text-sm font-medium flex items-center gap-2">
-          <Check className="w-5 h-5 text-green-500 shrink-0" />
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800 text-sm font-medium flex items-center gap-2"
+        >
+          <Check aria-hidden="true" className="w-5 h-5 text-green-600 shrink-0" />
           {toastMessage}
         </div>
       )}
@@ -312,7 +366,10 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
       <form className="space-y-8 text-gray-900" onSubmit={handleSubmit}>
         <AccountAvatar />
         {formError && (
-          <p role="alert" className="text-sm text-red-700">
+          <p
+            role="alert"
+            className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
+          >
             {formError}
           </p>
         )}
@@ -324,26 +381,34 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
               Información Básica
             </h3>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label
+                htmlFor="business-name"
+                className="block text-sm font-medium text-gray-700 mb-1"
+              >
                 Nombre Comercial
               </label>
               <input
+                id="business-name"
                 type="text"
                 name="nombre"
                 required
-                className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
+                className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
                 value={formData.nombre}
                 onChange={handleChange}
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label
+                htmlFor="business-description"
+                className="block text-sm font-medium text-gray-700 mb-1"
+              >
                 Descripción corta
               </label>
               <textarea
+                id="business-description"
                 name="descripcion"
                 rows={3}
-                className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
+                className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
                 value={formData.descripcion}
                 onChange={handleChange}
               />
@@ -355,23 +420,33 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
               Contacto y Ubicación
             </h3>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label
+                htmlFor="business-phone"
+                className="block text-sm font-medium text-gray-700 mb-1"
+              >
                 Teléfono Público
               </label>
               <input
+                id="business-phone"
                 type="tel"
                 name="telefono"
-                className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
+                className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
                 value={formData.telefono}
                 onChange={handleChange}
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Dirección</label>
+              <label
+                htmlFor="business-address"
+                className="block text-sm font-medium text-gray-700 mb-1"
+              >
+                Dirección
+              </label>
               <input
+                id="business-address"
                 type="text"
                 name="direccion"
-                className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
+                className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
                 value={formData.direccion}
                 onChange={handleChange}
               />
@@ -386,23 +461,33 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label
+                htmlFor="business-opening-time"
+                className="block text-sm font-medium text-gray-700 mb-1"
+              >
                 Hora de Apertura
               </label>
               <input
+                id="business-opening-time"
                 type="time"
                 name="apertura"
-                className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
+                className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
                 value={formData.apertura}
                 onChange={handleChange}
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Hora de Cierre</label>
+              <label
+                htmlFor="business-closing-time"
+                className="block text-sm font-medium text-gray-700 mb-1"
+              >
+                Hora de Cierre
+              </label>
               <input
+                id="business-closing-time"
                 type="time"
                 name="cierre"
-                className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
+                className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
                 value={formData.cierre}
                 onChange={handleChange}
               />
@@ -412,32 +497,35 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
 
         {/* SECCIÓN TURN-126: Personalización Estética de la Página de Reservas (Booking) */}
         <div className="space-y-5 pt-2 border-t">
-          <div className="flex items-center justify-between">
-            <div>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
               <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2">
-                <Palette className="w-5 h-5 text-indigo-600" />
+                <Palette aria-hidden="true" className="w-5 h-5 shrink-0 text-indigo-600" />
                 Personalización Estética de la Página de Reservas
               </h3>
-              <p className="text-sm text-gray-500 mt-0.5">
+              <p className="text-sm text-gray-600 mt-0.5">
                 Modifica cómo verán tus clientes la pantalla al elegir y reservar sus servicios.
               </p>
             </div>
             {canCustomizeAdvanced ? (
-              <span className="flex items-center gap-1.5 px-3 py-1 bg-amber-50 text-amber-700 rounded-full border border-amber-200 text-xs font-semibold">
-                <Crown className="w-3.5 h-3.5 text-amber-500" />
+              <span className="flex shrink-0 items-center gap-1.5 px-3 py-1 bg-amber-50 text-amber-800 rounded-full border border-amber-200 text-xs font-semibold">
+                <Crown aria-hidden="true" className="w-3.5 h-3.5 text-amber-600" />
                 Plan PRO Activo
               </span>
             ) : (
-              <span className="flex items-center gap-1.5 px-3 py-1 bg-slate-100 text-slate-600 rounded-full border border-slate-200 text-xs font-medium">
+              <span className="flex shrink-0 items-center gap-1.5 px-3 py-1 bg-slate-100 text-slate-700 rounded-full border border-slate-200 text-xs font-medium">
                 Personalización Básica
               </span>
             )}
           </div>
 
           {/* Opciones Básicas: Logo y Banner de Fondo */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 bg-slate-50/60 p-5 rounded-2xl border border-slate-200">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 bg-slate-50/60 p-4 sm:p-5 rounded-2xl border border-slate-200">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label
+                htmlFor="booking-logo-url"
+                className="block text-sm font-medium text-gray-700 mb-1"
+              >
                 Logotipo del Negocio (URL)
               </label>
               <div className="flex items-center gap-3">
@@ -447,13 +535,14 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
                   className="w-12 h-12 rounded-xl object-cover border border-slate-300 shrink-0"
                 />
                 <input
+                  id="booking-logo-url"
                   type="url"
                   placeholder="https://ejemplo.com/logo.png"
                   value={bookingTheme.logoUrl}
                   onChange={(e) =>
                     setBookingTheme((prev) => ({ ...prev, logoUrl: e.target.value }))
                   }
-                  className="w-full border border-gray-300 rounded-xl px-3.5 py-2 text-sm bg-white"
+                  className="min-w-0 w-full border border-gray-300 rounded-xl px-3.5 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 />
               </div>
               <div className="mt-3">
@@ -469,38 +558,47 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label
+                htmlFor="booking-banner-url"
+                className="block text-sm font-medium text-gray-700 mb-1"
+              >
                 Banner de Portada (Foto de Encabezado)
               </label>
               <div className="space-y-2">
                 <input
+                  id="booking-banner-url"
                   type="url"
                   placeholder="https://ejemplo.com/banner.jpg"
                   value={bookingTheme.bannerUrl}
                   onChange={(e) =>
                     setBookingTheme((prev) => ({ ...prev, bannerUrl: e.target.value }))
                   }
-                  className="w-full border border-gray-300 rounded-xl px-3.5 py-2 text-sm bg-white"
+                  className="w-full border border-gray-300 rounded-xl px-3.5 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 />
-                <div className="flex gap-2">
-                  {bannerPresets.map((preset, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setBookingTheme((prev) => ({ ...prev, bannerUrl: preset }))}
-                      className={`h-7 w-14 rounded-md overflow-hidden border-2 transition cursor-pointer ${
-                        bookingTheme.bannerUrl === preset
-                          ? "border-blue-600 scale-105"
-                          : "border-gray-200 opacity-60 hover:opacity-100"
-                      }`}
-                    >
-                      <img
-                        src={preset}
-                        alt={`Banner ${idx}`}
-                        className="w-full h-full object-cover"
-                      />
-                    </button>
-                  ))}
+                <div className="flex flex-wrap gap-2">
+                  {bannerPresets.map((preset, idx) => {
+                    const isSelected = bookingTheme.bannerUrl === preset;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        aria-pressed={isSelected}
+                        aria-label={`Seleccionar portada sugerida ${idx + 1}`}
+                        onClick={() => setBookingTheme((prev) => ({ ...prev, bannerUrl: preset }))}
+                        className={`h-11 w-16 rounded-lg overflow-hidden border-2 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${
+                          isSelected
+                            ? "border-blue-600 ring-2 ring-blue-500/20"
+                            : "border-gray-300 hover:border-gray-500"
+                        }`}
+                      >
+                        <img
+                          src={preset}
+                          alt={`Portada sugerida ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    );
+                  })}
                 </div>
                 <BusinessMediaSlot
                   kind="COVER"
@@ -514,7 +612,7 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
             </div>
           </div>
 
-          <section className="overflow-hidden space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-5">
+          <section className="overflow-hidden space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
             <h4 className="text-sm font-semibold text-gray-800">Galería del local</h4>
             <p className="text-xs text-slate-600">
               Subí hasta 6 fotos en JPEG, PNG o WebP de hasta 5 MB cada una. Las imágenes se
@@ -553,72 +651,86 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
 
           {/* Opciones Avanzadas (Gated por Plan PRO/PREMIUM) */}
           <div
-            className={`p-5 rounded-2xl border transition relative ${
+            className={`p-4 sm:p-5 rounded-2xl border transition ${
               canCustomizeAdvanced
                 ? "bg-slate-50/60 border-slate-200"
-                : "bg-slate-50/30 border-slate-200 opacity-80"
+                : "bg-slate-50 border-slate-200"
             }`}
           >
-            {!canCustomizeAdvanced && (
-              <div className="absolute top-4 right-4 flex items-center gap-1.5 px-3 py-1 bg-amber-100/90 text-amber-800 rounded-full text-xs font-semibold border border-amber-300">
-                <Lock className="w-3.5 h-3.5 text-amber-600" />
-                Desbloquea con Plan PRO
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-semibold text-gray-800 flex items-center gap-2">
+                  <Sparkles aria-hidden="true" className="w-4 h-4 shrink-0 text-amber-600" />
+                  Personalización Avanzada de Marca
+                </h4>
+                <p className="text-xs text-gray-600 mt-0.5">
+                  Personalizá el fondo, el acento y el estilo de la reserva pública.
+                </p>
               </div>
-            )}
-
-            <div className="mb-4">
-              <h4 className="text-sm font-semibold text-gray-800 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-500" />
-                Personalización Avanzada de Marca
-              </h4>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Personalizá el fondo, el acento y el estilo de la reserva pública.
-              </p>
+              {!canCustomizeAdvanced && (
+                <div className="flex shrink-0 items-center gap-1.5 px-3 py-1 bg-amber-100 text-amber-900 rounded-full text-xs font-semibold border border-amber-300">
+                  <Lock aria-hidden="true" className="w-3.5 h-3.5 text-amber-700" />
+                  Desbloquea con Plan PRO
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {/* Eslogan comercial */}
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                <label
+                  htmlFor="booking-slogan"
+                  className="block text-xs font-semibold text-gray-700 mb-1"
+                >
                   Eslogan o Mensaje de Bienvenida
                 </label>
                 <input
+                  id="booking-slogan"
                   type="text"
                   disabled={!canCustomizeAdvanced}
                   value={bookingTheme.slogan}
                   onChange={(e) => setBookingTheme((prev) => ({ ...prev, slogan: e.target.value }))}
                   placeholder="Ej: Cortes de alta precisión y estilo inigualable."
-                  className="w-full border border-gray-300 rounded-xl px-3.5 py-2 text-sm bg-white disabled:bg-gray-100 disabled:cursor-not-allowed"
+                  className="w-full border border-gray-300 rounded-xl px-3.5 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-600 disabled:cursor-not-allowed"
                 />
               </div>
 
               {/* Tema visual (Claro / Oscuro) */}
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                <p
+                  id="booking-theme-mode-label"
+                  className="block text-xs font-semibold text-gray-700 mb-1"
+                >
                   Tema Visual de la Página
-                </label>
-                <div className="flex gap-3">
+                </p>
+                <div
+                  role="group"
+                  aria-labelledby="booking-theme-mode-label"
+                  className="flex flex-wrap gap-3"
+                >
                   <button
                     type="button"
+                    aria-pressed={bookingTheme.themeMode === "light"}
                     disabled={!canCustomizeAdvanced}
                     onClick={() => setBookingTheme((prev) => ({ ...prev, themeMode: "light" }))}
-                    className={`flex-1 py-2 px-3 rounded-xl border text-xs font-medium transition flex items-center justify-center gap-2 cursor-pointer ${
+                    className={`min-h-11 flex-1 py-2 px-3 rounded-xl border text-xs font-medium transition flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                       bookingTheme.themeMode === "light"
                         ? "border-blue-600 bg-blue-50 text-blue-700 font-semibold"
-                        : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
-                    } disabled:opacity-60 disabled:cursor-not-allowed`}
+                        : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                    } disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600`}
                   >
                     ☀️ Modo Claro
                   </button>
                   <button
                     type="button"
+                    aria-pressed={bookingTheme.themeMode === "dark"}
                     disabled={!canCustomizeAdvanced}
                     onClick={() => setBookingTheme((prev) => ({ ...prev, themeMode: "dark" }))}
-                    className={`flex-1 py-2 px-3 rounded-xl border text-xs font-medium transition flex items-center justify-center gap-2 cursor-pointer ${
+                    className={`min-h-11 flex-1 py-2 px-3 rounded-xl border text-xs font-medium transition flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                       bookingTheme.themeMode === "dark"
                         ? "border-blue-600 bg-slate-900 text-white font-semibold"
-                        : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
-                    } disabled:opacity-60 disabled:cursor-not-allowed`}
+                        : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                    } disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600`}
                   >
                     🌙 Modo Oscuro Elegante
                   </button>
@@ -627,35 +739,58 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
 
               {/* Selector de Color de Acento */}
               <div className="md:col-span-2">
-                <h5 className="mb-1.5 text-xs font-semibold text-gray-700">Color de acento</h5>
-                <div className="flex flex-wrap items-center gap-3">
-                  {colorOptions.map((c) => (
-                    <button
-                      key={c.hex}
-                      type="button"
-                      disabled={!canCustomizeAdvanced}
-                      onClick={() => setBookingTheme((prev) => ({ ...prev, primaryColor: c.hex }))}
-                      className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition cursor-pointer ${
-                        bookingTheme.primaryColor === c.hex
-                          ? "border-gray-900 ring-2 ring-gray-900/10 bg-white shadow-xs"
-                          : "border-gray-200 bg-white hover:border-gray-300"
-                      } disabled:opacity-60 disabled:cursor-not-allowed`}
+                <h5
+                  id="booking-accent-label"
+                  className="mb-1.5 text-xs font-semibold text-gray-700"
+                >
+                  Color de acento
+                </h5>
+                <div
+                  role="group"
+                  aria-labelledby="booking-accent-label"
+                  className="flex flex-wrap items-center gap-2.5"
+                >
+                  {colorOptions.map((c) => {
+                    const isSelected = bookingTheme.primaryColor === c.hex;
+                    return (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        aria-pressed={isSelected}
+                        disabled={!canCustomizeAdvanced}
+                        onClick={() =>
+                          setBookingTheme((prev) => ({ ...prev, primaryColor: c.hex }))
+                        }
+                        className={`min-h-10 flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-medium transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                          isSelected
+                            ? "border-gray-900 ring-2 ring-gray-900/10 bg-white shadow-xs"
+                            : "border-gray-300 bg-white hover:border-gray-400"
+                        } disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`w-3.5 h-3.5 rounded-full ${c.bgClass}`}
+                        />
+                        <span>{c.name}</span>
+                      </button>
+                    );
+                  })}
+                  <div className="flex items-center gap-2 sm:ml-auto">
+                    <label
+                      htmlFor="booking-accent-custom"
+                      className="text-xs font-semibold text-gray-700"
                     >
-                      <span className={`w-3.5 h-3.5 rounded-full ${c.bgClass}`} />
-                      <span>{c.name}</span>
-                    </button>
-                  ))}
-                  <div className="flex items-center gap-1.5 ml-auto">
-                    <span className="text-xs text-gray-400">Personalizado:</span>
+                      Personalizado:
+                    </label>
                     <input
+                      id="booking-accent-custom"
                       type="color"
-                      aria-label="Color de acento personalizado"
                       disabled={!canCustomizeAdvanced}
                       value={bookingTheme.primaryColor}
                       onChange={(e) =>
                         setBookingTheme((prev) => ({ ...prev, primaryColor: e.target.value }))
                       }
-                      className="w-7 h-7 p-0 border border-gray-300 rounded cursor-pointer disabled:cursor-not-allowed"
+                      className="size-11 cursor-pointer rounded-lg border border-gray-300 bg-white p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed"
                     />
                   </div>
                 </div>
@@ -676,7 +811,7 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
                   onChange={(event) =>
                     setBookingTheme((prev) => ({ ...prev, backgroundColor: event.target.value }))
                   }
-                  className="size-11 cursor-pointer rounded-lg border border-gray-300 bg-white p-1 disabled:cursor-not-allowed"
+                  className="size-11 cursor-pointer rounded-lg border border-gray-300 bg-white p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed"
                 />
                 <button
                   type="button"
@@ -688,7 +823,7 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
                       backgroundColor: DEFAULT_BOOKING_THEME.backgroundColor,
                     }))
                   }
-                  className="min-h-11 rounded-lg px-2 text-xs font-semibold text-slate-700 underline disabled:opacity-60"
+                  className="min-h-11 cursor-pointer rounded-lg px-2 text-xs font-semibold text-slate-700 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:text-slate-500"
                 >
                   Restaurar colores predeterminados
                 </button>
@@ -698,7 +833,7 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
 
           {/* Vista Previa en Vivo (Live Preview) */}
           <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-3">
+            <span className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-3 break-all">
               Vista Previa de tu Portada en /book/{businessId}
             </span>
             <div
@@ -720,30 +855,30 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
                 </div>
-                <div className="p-4 pt-0 relative flex items-start gap-4">
+                <div className="p-4 pt-0 relative flex flex-col sm:flex-row sm:items-start gap-3 sm:gap-4">
                   <img
                     src={logoSrc}
                     alt="Logotipo del negocio"
-                    className="w-16 h-16 rounded-2xl object-cover border-3 border-white shadow-md -mt-8 relative z-10 bg-white"
+                    className="w-16 h-16 shrink-0 rounded-2xl object-cover border-3 border-white shadow-md -mt-8 relative z-10 bg-white"
                   />
-                  <div className="flex-1 pt-2">
-                    <h4 className="font-bold text-base leading-tight">
+                  <div className="min-w-0 flex-1 sm:pt-2">
+                    <h4 className="font-bold text-base leading-tight break-words">
                       {formData.nombre || "Mi Local"}
                     </h4>
                     <p
-                      className={`mt-0.5 line-clamp-1 text-xs ${bookingTheme.themeMode === "dark" ? "text-slate-300" : "text-gray-600"}`}
+                      className={`mt-0.5 line-clamp-2 text-xs ${bookingTheme.themeMode === "dark" ? "text-slate-300" : "text-gray-600"}`}
                     >
                       {bookingTheme.slogan || "Servicios profesionales y atención personalizada."}
                     </p>
                   </div>
-                  <div className="pt-2">
-                    <button
-                      type="button"
+                  <div className="sm:pt-2 shrink-0">
+                    <span
+                      aria-hidden="true"
                       style={bookingAccentStyle(bookingTheme.primaryColor).fill}
-                      className="px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xs"
+                      className="inline-block px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xs"
                     >
                       Reservar Turno
-                    </button>
+                    </span>
                   </div>
                 </div>
               </div>
@@ -756,31 +891,34 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
           <h3 className="text-base font-semibold text-gray-800 border-b pb-2">
             Integraciones (Instagram / Google Reserve)
           </h3>
-          <p className="text-sm text-gray-500">
+          <p className="text-sm text-gray-600">
             Copia estos enlaces para integrarlos en tus redes sociales o en Google Reserve.
           </p>
           <div className="grid grid-cols-1 gap-5">
             <div>
               <div className="flex items-center gap-2 mb-1">
-                <label className="block text-sm font-medium text-gray-700">
+                <label
+                  htmlFor="booking-direct-link"
+                  className="block text-sm font-medium text-gray-700"
+                >
                   Link Directo de Reserva (Instagram / Bio)
                 </label>
               </div>
               <div className="flex">
                 <input
+                  id="booking-direct-link"
                   type="text"
                   readOnly
-                  className="flex-1 border border-gray-300 rounded-l-xl px-3.5 py-2.5 bg-gray-50 text-gray-600 text-sm focus:outline-none"
+                  className="min-w-0 flex-1 border border-gray-300 rounded-l-xl px-3.5 py-2.5 bg-gray-50 text-gray-700 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   value={directLink}
                 />
                 <button
                   type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(directLink);
-                    setToastMessage("Enlace de Instagram copiado al portapapeles.");
-                    setTimeout(() => setToastMessage(null), 2500);
-                  }}
-                  className="px-5 py-2.5 border border-l-0 border-gray-300 rounded-r-xl bg-gray-100 text-gray-700 hover:bg-gray-200 text-sm font-medium transition cursor-pointer"
+                  disabled={!directLink}
+                  onClick={() =>
+                    void copyToClipboard(directLink, "Enlace de Instagram copiado al portapapeles.")
+                  }
+                  className="shrink-0 min-h-11 px-4 sm:px-5 py-2.5 border border-l-0 border-gray-300 rounded-r-xl bg-gray-100 text-gray-800 hover:bg-gray-200 text-sm font-medium transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:text-gray-500"
                 >
                   Copiar
                 </button>
@@ -789,25 +927,30 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
 
             <div>
               <div className="flex items-center gap-2 mb-1">
-                <label className="block text-sm font-medium text-gray-700">
+                <label
+                  htmlFor="booking-webhook-url"
+                  className="block text-sm font-medium text-gray-700"
+                >
                   Webhook URL (Google Reserve / Otros Sistemas)
                 </label>
               </div>
               <div className="flex">
                 <input
+                  id="booking-webhook-url"
                   type="text"
                   readOnly
-                  className="flex-1 border border-gray-300 rounded-l-xl px-3.5 py-2.5 bg-gray-50 text-gray-600 text-sm focus:outline-none"
+                  className="min-w-0 flex-1 border border-gray-300 rounded-l-xl px-3.5 py-2.5 bg-gray-50 text-gray-700 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   value={webhookUrl}
                 />
                 <button
                   type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(webhookUrl);
-                    setToastMessage("Webhook de Google Reserve copiado al portapapeles.");
-                    setTimeout(() => setToastMessage(null), 2500);
-                  }}
-                  className="px-5 py-2.5 border border-l-0 border-gray-300 rounded-r-xl bg-gray-100 text-gray-700 hover:bg-gray-200 text-sm font-medium transition cursor-pointer"
+                  onClick={() =>
+                    void copyToClipboard(
+                      webhookUrl,
+                      "Webhook de Google Reserve copiado al portapapeles.",
+                    )
+                  }
+                  className="shrink-0 min-h-11 px-4 sm:px-5 py-2.5 border border-l-0 border-gray-300 rounded-r-xl bg-gray-100 text-gray-800 hover:bg-gray-200 text-sm font-medium transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   Copiar
                 </button>
@@ -820,7 +963,7 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
           <button
             type="submit"
             disabled={saving}
-            className="px-6 py-2.5 text-sm font-semibold text-white bg-blue-600 rounded-xl hover:bg-blue-700 shadow-md transition disabled:opacity-50 flex items-center gap-2 cursor-pointer"
+            className="min-h-11 px-6 py-2.5 text-sm font-semibold text-white bg-blue-600 rounded-xl hover:bg-blue-700 shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:opacity-50 flex items-center gap-2 cursor-pointer"
           >
             {saving ? "Guardando..." : "Guardar Cambios"}
           </button>
