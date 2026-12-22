@@ -370,4 +370,60 @@ describe("Appointments", () => {
       expect(mockPrisma.appointment.findMany).not.toHaveBeenCalled();
     });
   });
+
+  describe("Payment method at completion (TURN-148)", () => {
+    it("records the actual payment method at close even when it differs from the expected one", async () => {
+      mockPrisma.appointment.findUnique.mockResolvedValue({
+        id: "appt-past-1",
+        businessId: "biz-1",
+        employeeId: "emp-1",
+        serviceId: "srv-1",
+        date: "2026-01-15",
+        startTime: "10:00",
+        endTime: "11:00",
+        status: "confirmed",
+        expectedPaymentMethod: "transfer",
+        customerAccountId: null,
+        service: { id: "srv-1", price: 2500 },
+      });
+
+      const completed = await service.completeAppointment(owner, "appt-past-1", {
+        status: "completed",
+        paidAmount: 2500,
+        tip: 200,
+        actualPaymentMethod: "cash",
+      });
+
+      expect(completed).toMatchObject({
+        status: "completed",
+        paidAmount: 2500,
+        tip: 200,
+        actualPaymentMethod: "cash",
+      });
+    });
+
+    it("rejects completing an appointment before the visit has ended", async () => {
+      mockPrisma.appointment.findUnique.mockResolvedValue({
+        id: "appt-future-1",
+        businessId: "biz-1",
+        employeeId: "emp-1",
+        serviceId: "srv-1",
+        date: "2099-05-01",
+        startTime: "15:00",
+        endTime: "16:00",
+        status: "confirmed",
+        expectedPaymentMethod: "card",
+        customerAccountId: null,
+        service: { id: "srv-1", price: 2500 },
+      });
+
+      await expect(
+        service.completeAppointment(owner, "appt-future-1", {
+          status: "completed",
+          paidAmount: 2500,
+          actualPaymentMethod: "card",
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+  });
 });

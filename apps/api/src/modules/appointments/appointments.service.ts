@@ -17,12 +17,19 @@ import {
   timeToMinutes,
 } from "../../utils/availability.engine";
 import { clipToSalonHours, getSalonHours } from "../../utils/salon-hours";
+import { appointmentHasEnded } from "../../utils/salon-clock";
 import { lockEmployeeSchedule } from "../../utils/employee-schedule-lock";
 import type { AuthUser } from "../auth/auth.types";
 
 import { awardPoints, creditPoints, redeemReward } from "../rewards/rewards.service";
 
-const COMPLETED_STATUSES = ["completed", "completado", "completada", "finalizado", "finalizada"];
+export const COMPLETED_STATUSES = [
+  "completed",
+  "completado",
+  "completada",
+  "finalizado",
+  "finalizada",
+];
 const CANCELLED_STATUSES = ["cancelado", "cancelada", "cancelled", "canceled"];
 const ACTIVE_APPOINTMENT_STATUS = {
   notIn: CANCELLED_STATUSES,
@@ -105,6 +112,9 @@ export class AppointmentsService {
       throw new ForbiddenException("Employees can only book in their own agenda");
     }
 
+    if (dto.status && COMPLETED_STATUSES.includes(dto.status.toLowerCase())) {
+      throw new BadRequestException("Registrá el cierre de la visita desde la agenda.");
+    }
     return this.createAppointment(dto);
   }
 
@@ -217,6 +227,7 @@ export class AppointmentsService {
             customerEmail: dto.customerEmail || "guest@example.com",
             customerPhone: dto.customerPhone || null,
             notes: dto.notes || null,
+            expectedPaymentMethod: dto.expectedPaymentMethod,
             businessId,
             employeeId,
             serviceId,
@@ -372,7 +383,7 @@ export class AppointmentsService {
   async completeAppointment(
     user: AuthUser | undefined,
     id: string,
-    updateData: { status: string; paidAmount?: number; tip?: number },
+    updateData: { status: string; paidAmount: number; tip?: number; actualPaymentMethod: string },
   ) {
     if (!COMPLETED_STATUSES.includes(updateData.status.toLowerCase()))
       throw new BadRequestException("Estado de finalización inválido.");
@@ -382,6 +393,10 @@ export class AppointmentsService {
       if (COMPLETED_STATUSES.includes(status)) return appointment;
       if (CANCELLED_STATUSES.includes(status))
         throw new ConflictException("El turno ya fue cancelado.");
+      const completedAt = new Date();
+      if (!appointmentHasEnded(appointment, completedAt)) {
+        throw new ConflictException("Solo podés completar el turno después de la visita.");
+      }
       if (appointment.customerAccountId) {
         await awardPoints(
           tx,
@@ -391,7 +406,10 @@ export class AppointmentsService {
           "visitPoints",
         );
       }
-      return tx.appointment.update({ where: { id }, data: { ...updateData, status: "completed" } });
+      return tx.appointment.update({
+        where: { id },
+        data: { ...updateData, completedAt, status: "completed" },
+      });
     });
   }
 

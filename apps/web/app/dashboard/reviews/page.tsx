@@ -6,7 +6,6 @@ import { apiFetch } from "@/lib/api";
 import { PaywallModal } from "@/components/paywall-modal";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { hasPlanAccess } from "@/lib/plan-utils";
 import { Plus, CheckCircle2, X, MessageSquare, ShieldCheck, AlertCircle } from "lucide-react";
 
 type Review = {
@@ -32,33 +31,6 @@ interface AttendedClient {
   serviceName?: string;
   date?: string;
 }
-
-const initialMockReviews: Review[] = [
-  {
-    id: "rev-1",
-    rating: 5,
-    comment: "Excelente atención de Juan. Muy puntual, prolijo con el degradé y re buena onda.",
-    createdAt: "2026-10-04T16:30:00Z",
-    user: { name: "Martín Gómez", email: "martin@gmail.com" },
-    appointment: { service: { name: "Corte y Barba" } },
-  },
-  {
-    id: "rev-2",
-    rating: 5,
-    comment: "El mejor corte que me hicieron en el barrio. Recomendadísimo.",
-    createdAt: "2026-10-02T11:00:00Z",
-    user: { name: "Santiago Benítez", email: "santi@gmail.com" },
-    appointment: { service: { name: "Corte Clásico" } },
-  },
-  {
-    id: "rev-3",
-    rating: 4,
-    comment: "Muy buen servicio y rapidez. Volveré el próximo mes.",
-    createdAt: "2026-09-28T18:15:00Z",
-    user: { name: "Lucas Pereyra", email: "lucas@gmail.com" },
-    appointment: { service: { name: "Perfilado de Barba" } },
-  },
-];
 
 const initialClientRatings: ClientReview[] = [
   {
@@ -124,28 +96,17 @@ export default function ReviewsDashboard() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    // If user is employee, do NOT block with owner paywall
-    if (!isEmployee && user && !hasPlanAccess(user?.plan, "PRO", user?.role)) {
-      setShowPaywall(true);
-      setLoading(false);
-      return;
-    } else {
-      setShowPaywall(false);
-    }
+    setShowPaywall(false);
 
     apiFetch<Review[]>(`/reviews/business/${businessId}`, {
       token: token || undefined,
     })
       .then((data) => {
-        if (data && data.length > 0) {
-          setReviews(data);
-        } else {
-          setReviews(initialMockReviews);
-        }
+        setReviews(Array.isArray(data) ? data : []);
       })
       .catch((err) => {
         console.warn("Aviso al cargar reseñas del negocio:", err?.message || err);
-        setReviews(initialMockReviews);
+        setReviews([]);
       })
       .finally(() => {
         setLoading(false);

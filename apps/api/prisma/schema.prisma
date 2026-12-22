@@ -215,6 +215,9 @@ model Appointment {
   redeemedPoints Int @default(0)
   rewardMovements RewardMovement[]
   cancellationReason String?
+  expectedPaymentMethod String? @map("expected_payment_method")
+  actualPaymentMethod String? @map("actual_payment_method")
+  completedAt DateTime? @map("completed_at")
   paidAmount         Float?
   tip                Float?
 

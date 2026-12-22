@@ -6,6 +6,7 @@ import { RewardCatalog, type Reward } from "@/components/rewards/reward-program"
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ApiError, apiFetch } from "@/lib/api";
+import { salonPaymentMethods } from "@/lib/salon-payment";
 import { useAuth } from "@/lib/auth-context";
 import {
   bookingAccentStyle,
@@ -90,6 +91,7 @@ export default function BookAppointmentPage() {
   const [selectedTime, setSelectedTime] = useState<TimeSlot | null>(null);
   const resumeTime = useRef<string | null>(null);
   const [customerPhone, setCustomerPhone] = useState("");
+  const [expectedPaymentMethod, setExpectedPaymentMethod] = useState("efectivo");
   const [submitting, setSubmitting] = useState(false);
   const submission = useRef(false);
   const [bookingError, setBookingError] = useState("");
@@ -117,6 +119,7 @@ export default function BookAppointmentPage() {
               date: string;
               startTime: string;
               phone: string;
+              expectedPaymentMethod?: string;
             })
           : null;
         if (savedDraft) sessionStorage.removeItem(draftKey);
@@ -132,6 +135,10 @@ export default function BookAppointmentPage() {
             if (draft) {
               setSelectedDate(draft.date);
               setCustomerPhone(draft.phone);
+              const payment = salonPaymentMethods.find(
+                ({ value }) => value === draft.expectedPaymentMethod,
+              );
+              if (payment) setExpectedPaymentMethod(payment.value);
               resumeTime.current = draft.startTime;
             }
           }
@@ -198,6 +205,7 @@ export default function BookAppointmentPage() {
         date: selectedDate,
         startTime: selectedTime.startTime,
         phone: customerPhone,
+        expectedPaymentMethod,
       }),
     );
     if (user) logout();
@@ -226,6 +234,7 @@ export default function BookAppointmentPage() {
           rewardId: chosenReward?.id,
           quotedRewardCost: chosenReward?.cost,
           customerPhone: customerPhone.trim() || undefined,
+          expectedPaymentMethod,
         }),
       });
       if (typeof appointment?.id !== "string" || !appointment.id.trim()) {
@@ -392,9 +401,9 @@ export default function BookAppointmentPage() {
               )}
               <Link
                 className="text-sm underline"
-                href={`/review?businessId=${encodeURIComponent(businessId)}&appointmentId=${encodeURIComponent(confirmedId)}`}
+                href={`/review?businessId=${encodeURIComponent(profile?.id || businessId)}&appointmentId=${encodeURIComponent(confirmedId)}`}
               >
-                Reseñar este turno después de la visita
+                Guardar el enlace de reseña para después de la visita
               </Link>
             </div>
           )}
@@ -782,6 +791,24 @@ export default function BookAppointmentPage() {
                   </div>
                 </div>
               )}
+              <label className="block space-y-1 text-sm">
+                <span className="font-semibold">Medio de pago previsto</span>
+                <select
+                  value={expectedPaymentMethod}
+                  onChange={(event) => setExpectedPaymentMethod(event.target.value)}
+                  disabled={submitting}
+                  className={`w-full rounded-xl border p-3 ${isDark ? "border-slate-700 bg-slate-800 text-white" : "border-slate-300 bg-white text-slate-900"}`}
+                >
+                  {salonPaymentMethods.map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <span className="block">
+                  El pago se realiza en el local. Podés elegir otro medio al abonar.
+                </span>
+              </label>
               {profile && (
                 <RewardCatalog
                   key={`${profile.id}/${user?.uid}/${rewardAttempt}`}
