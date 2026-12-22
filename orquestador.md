@@ -31,6 +31,19 @@ Cuando el usuario te pase un requerimiento, seguí este ciclo exacto:
 5. **Revisión (QA):** Verificar con tests unitarios, `pnpm --filter web exec tsc --noEmit` y linters (0 errores) antes de cerrar. En cambios de alto impacto, revisar regresiones y reversibilidad.
 6. **Cierre y documentación:** Documentar los cambios y verificaciones en el ticket de Plane y pasar el estado a `Done`.
 
+## 🧪 Pasada de integración del coordinador y Definición de Done
+
+Antes de cerrar una tanda, sprint o épica (y **antes de marcar tickets como `Done`**):
+
+1. **Responsable único de integración:** Sobre `develop` ya integrado (no en ramas aisladas), el Orquestador Maestro ejecuta una pasada de integración que recorre **3 a 4 flujos end-to-end que crucen tickets** (por ejemplo: reservar → modificar duración/precio → reprogramar/cancelar; vender última unidad de stock; cerrar visita → acreditar puntos → reseñar; alternar tema oscuro sin alterar vistas públicas/previews).
+2. **Prohibición de cierre prematuro (`Done` estricto):**
+   - Los tests unitarios y un merge sin conflictos **no bastan** para cerrar tickets que comparten flujos o requieren verificación en un entorno real (base de datos PostgreSQL viva, navegador móvil o proveedor externo).
+   - Si falta una verificación clave del criterio de aceptación (por ejemplo, puente real de WhatsApp, suite Postgres sin DB aislada o auditoría visual en navegador), el ticket queda **implementado con validación pendiente visible** (`In Progress` o nota explícita en el tracker) y **no** se marca `Done`.
+3. **Separar siempre estado y evidencia en reportes y tickets:**
+   - **Implementado localmente:** cambios y commits en rama local.
+   - **Integrado y pusheado:** mergeado en `develop` y subido al remoto.
+   - **Verificado:** qué se probó automáticamente (unit/integration/typecheck/build) y en qué entorno, separado explícitamente de lo que sigue pendiente de verificación en vivo.
+
 ## 🔀 Enrutamiento por dificultad (Gemini Neon, Carbon & Helium · BenchLM.ai)
 
 Al estimar cada tarea, asigná exclusivamente modelos de la familia **Gemini** sin usar esfuerzo `low`, sin usar `medium` en Neon y dejando **Helium** únicamente en `high`:
