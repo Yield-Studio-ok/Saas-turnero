@@ -83,7 +83,13 @@ const url = process.env.REWARDS_TEST_DATABASE_URL;
     const review = { businessId, appointmentId: visit.id, rating: 1 };
     await expect(reviews.create(review, customer)).rejects.toMatchObject({ status: 400 });
     await Promise.all(
-      [1, 2].map(() => bookings.completeAppointment(owner, visit.id, { status: "completed" })),
+      [1, 2].map(() =>
+        bookings.completeAppointment(owner, visit.id, {
+          status: "completed",
+          paidAmount: 1500,
+          actualPaymentMethod: "cash",
+        }),
+      ),
     );
     expect(await rewards.myBalance(businessId, customer)).toEqual({ points: 7 });
     await expect(reviews.create(review, secondCustomer)).rejects.toMatchObject({ status: 403 });
