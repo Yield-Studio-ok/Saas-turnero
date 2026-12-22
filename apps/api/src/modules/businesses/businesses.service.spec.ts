@@ -279,6 +279,44 @@ describe("BusinessesService & BusinessesController - Public Query", () => {
     });
   });
 
+  describe("BusinessesService.getDirectory", () => {
+    it("lists PostgreSQL businesses and their active services when Firestore has no tenants", async () => {
+      mockPrisma.business.findMany.mockResolvedValue([
+        { id: "postgres-only", name: "Salon SQL", services: [{ id: "sql-service", name: "Cut" }] },
+      ]);
+
+      await expect(service.getDirectory()).resolves.toMatchObject([
+        { id: "postgres-only", services: [{ id: "sql-service" }] },
+      ]);
+      expect(mockPrisma.business.findMany).toHaveBeenCalledWith({
+        include: { services: { where: { deletedAt: null } } },
+      });
+    });
+
+    it.each([false, true])(
+      "lists the Firestore tenant and its legacy catalog with a PostgreSQL record: %s",
+      async (inPostgres) => {
+        mockTenantsCollection.get.mockResolvedValue({
+          docs: [{ id: "tenant-123", data: () => ({ name: "Legacy salon" }) }],
+        });
+        mockServicesSubcollection.get.mockResolvedValue({
+          forEach: (visit: (doc: { id: string; data: () => { name: string } }) => void) =>
+            visit({ id: "legacy-service", data: () => ({ name: "Legacy cut" }) }),
+        });
+        mockPrisma.business.findMany.mockResolvedValue(
+          inPostgres
+            ? [{ id: "tenant-123", name: "Managed salon", services: [{ id: "sql-service" }] }]
+            : [],
+        );
+
+        await expect(service.getDirectory()).resolves.toMatchObject([
+          { id: "tenant-123", name: "Legacy salon", services: [{ id: "legacy-service" }] },
+        ]);
+        expect(mockPrisma.business.findMany).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe("BusinessesService.getPublicServices", () => {
     it("should return only services array", async () => {
       const services = await service.getPublicServices("tenant-123");

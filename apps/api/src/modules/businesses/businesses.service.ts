@@ -1,3 +1,4 @@
+import { salonHours } from "../../utils/salon-hours";
 import {
   Injectable,
   NotFoundException,
@@ -666,14 +667,33 @@ export class BusinessesService {
 
   async updateMyProfile(user: AuthUser, { bookingTheme, ...data }: UpdateMyBusinessProfileDto) {
     const business = await ownedBusiness(this.prisma, user);
+    if (data.openingTime !== undefined || data.closingTime !== undefined) {
+      const opening = data.openingTime === undefined ? business.openingTime : data.openingTime;
+      const closing = data.closingTime === undefined ? business.closingTime : data.closingTime;
+      if ((opening != null || closing != null) && !salonHours(opening, closing)) {
+        throw new BadRequestException("Indicá una apertura y un cierre posterior para el salón.");
+      }
+    }
     const theme = themeFields(business.bookingTheme);
     const canCustomize = user.role === "superadmin" || business.plan !== SubscriptionPlan.BASIC;
+
+    if (
+      !canCustomize &&
+      (bookingTheme?.primaryColor || bookingTheme?.backgroundColor !== undefined)
+    ) {
+      throw new ForbiddenException(
+        "El fondo y el color de acento requieren un plan Pro o Premium.",
+      );
+    }
 
     if (bookingTheme?.logoUrl) theme.logoUrl = bookingTheme.logoUrl;
     if (bookingTheme?.bannerUrl) theme.bannerUrl = bookingTheme.bannerUrl;
     if (canCustomize && bookingTheme) {
       if (bookingTheme.slogan != null) theme.slogan = bookingTheme.slogan;
       if (bookingTheme.primaryColor) theme.primaryColor = bookingTheme.primaryColor;
+      if (bookingTheme.backgroundColor !== undefined) {
+        theme.backgroundColor = bookingTheme.backgroundColor;
+      }
       if (bookingTheme.themeMode) theme.themeMode = bookingTheme.themeMode;
     }
 

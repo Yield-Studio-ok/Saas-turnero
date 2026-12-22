@@ -294,6 +294,36 @@ describe("Appointments", () => {
       expect(mockPrisma.appointment.create).not.toHaveBeenCalled();
     });
 
+    it("offers the owner's extension and applies salon closing to both write routes", async () => {
+      mockPrisma.business.findUnique.mockResolvedValue({
+        id: "biz-1",
+        openingTime: "10:00",
+        closingTime: "23:00",
+      });
+      mockPrisma.service.findUnique.mockResolvedValue({ duration: 30 });
+      mockPrisma.schedule.findMany.mockResolvedValue([{ startTime: "14:00", endTime: "22:00" }]);
+      const extended = { ...dto, startTime: "21:30", endTime: "22:00" };
+      const slots = await service.getAvailableSlots(
+        extended.date,
+        extended.employeeId,
+        extended.serviceId,
+      );
+      expect(slots).toContainEqual({ startTime: "21:30", endTime: "22:00" });
+      await expect(service.createAppointment(extended)).resolves.toMatchObject({
+        startTime: "21:30",
+      });
+      await expect(service.createStaffAppointment(owner, extended)).resolves.toMatchObject({
+        startTime: "21:30",
+      });
+
+      mockPrisma.schedule.findMany.mockResolvedValue([{ startTime: "14:00", endTime: "24:00" }]);
+      const afterClose = { ...dto, startTime: "22:45", endTime: "23:15" };
+      await expect(service.createAppointment(afterClose)).rejects.toThrow(ConflictException);
+      await expect(service.createStaffAppointment(owner, afterClose)).rejects.toThrow(
+        ConflictException,
+      );
+    });
+
     it("loads Monday's working hours after acquiring the employee row lock before booking", async () => {
       await expect(service.createStaffAppointment(owner, dto)).resolves.toMatchObject({
         startTime: dto.startTime,
@@ -338,6 +368,62 @@ describe("Appointments", () => {
         service.getAppointmentsByBusiness(employee, "biz-1", date, "emp-colleague"),
       ).rejects.toThrow(ForbiddenException);
       expect(mockPrisma.appointment.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("Payment method at completion (TURN-148)", () => {
+    it("records the actual payment method at close even when it differs from the expected one", async () => {
+      mockPrisma.appointment.findUnique.mockResolvedValue({
+        id: "appt-past-1",
+        businessId: "biz-1",
+        employeeId: "emp-1",
+        serviceId: "srv-1",
+        date: "2026-01-15",
+        startTime: "10:00",
+        endTime: "11:00",
+        status: "confirmed",
+        expectedPaymentMethod: "transfer",
+        customerAccountId: null,
+        service: { id: "srv-1", price: 2500 },
+      });
+
+      const completed = await service.completeAppointment(owner, "appt-past-1", {
+        status: "completed",
+        paidAmount: 2500,
+        tip: 200,
+        actualPaymentMethod: "cash",
+      });
+
+      expect(completed).toMatchObject({
+        status: "completed",
+        paidAmount: 2500,
+        tip: 200,
+        actualPaymentMethod: "cash",
+      });
+    });
+
+    it("rejects completing an appointment before the visit has ended", async () => {
+      mockPrisma.appointment.findUnique.mockResolvedValue({
+        id: "appt-future-1",
+        businessId: "biz-1",
+        employeeId: "emp-1",
+        serviceId: "srv-1",
+        date: "2099-05-01",
+        startTime: "15:00",
+        endTime: "16:00",
+        status: "confirmed",
+        expectedPaymentMethod: "card",
+        customerAccountId: null,
+        service: { id: "srv-1", price: 2500 },
+      });
+
+      await expect(
+        service.completeAppointment(owner, "appt-future-1", {
+          status: "completed",
+          paidAmount: 2500,
+          actualPaymentMethod: "card",
+        }),
+      ).rejects.toThrow(ConflictException);
     });
   });
 });

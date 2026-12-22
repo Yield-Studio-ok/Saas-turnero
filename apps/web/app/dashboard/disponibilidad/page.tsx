@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { CalendarX, Clock, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { apiFetch } from "@/lib/api";
@@ -37,10 +38,25 @@ export default function DisponibilidadPage() {
     return <p className="text-sm text-slate-600">No hay un negocio asociado a tu cuenta.</p>;
   }
 
-  return <ProfessionalSchedules key={businessId} businessId={businessId} token={token} />;
+  return (
+    <ProfessionalSchedules
+      key={businessId}
+      businessId={businessId}
+      token={token}
+      canManageSalon={user.role === "owner" || user.role === "superadmin"}
+    />
+  );
 }
 
-function ProfessionalSchedules({ businessId, token }: { businessId: string; token: string }) {
+function ProfessionalSchedules({
+  businessId,
+  token,
+  canManageSalon,
+}: {
+  businessId: string;
+  token: string;
+  canManageSalon: boolean;
+}) {
   const [professionals, setProfessionals] = useState<Professional[]>();
   const [selectedId, setSelectedId] = useState("");
   const [staffError, setStaffError] = useState(false);
@@ -63,13 +79,26 @@ function ProfessionalSchedules({ businessId, token }: { businessId: string; toke
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h1 className="text-2xl font-bold text-slate-800">Disponibilidad</h1>
+      <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold text-slate-800">Disponibilidad</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Las franjas de cada profesional deben quedar dentro del horario de atención.
+          </p>
+          {canManageSalon && (
+            <Link
+              href="/dashboard/perfil"
+              className="mt-2 inline-block text-sm font-semibold text-blue-700 underline"
+            >
+              Editar apertura y cierre del salón
+            </Link>
+          )}
+        </div>
         {professionals && professionals.length > 1 ? (
-          <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+          <label className="flex max-w-full flex-wrap items-center gap-2 text-sm font-medium text-slate-700">
             Profesional
             <select
-              className={inputClass}
+              className={`${inputClass} max-w-full min-w-0`}
               value={professional?.id}
               onChange={(event) => setSelectedId(event.target.value)}
             >
@@ -264,7 +293,7 @@ function AvailabilityEditor({
       )}
 
       <form
-        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm"
         onSubmit={handleSaveSchedule}
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
@@ -304,16 +333,16 @@ function AvailabilityEditor({
             {schedule.map((day) => (
               <div
                 key={day.dayOfWeek}
-                className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 sm:flex-row sm:items-start"
+                className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 sm:px-4 py-3 sm:flex-row sm:items-start"
               >
-                <label className="flex w-40 shrink-0 items-center gap-2 py-2 text-sm font-semibold text-slate-800">
+                <label className="flex sm:w-40 shrink-0 items-center gap-2 py-2 text-sm font-semibold text-slate-800">
                   <input
                     type="checkbox"
                     checked={day.ranges.length > 0}
                     onChange={(event) => {
                       const active = event.target.checked;
                       editDay(day.dayOfWeek, () =>
-                        active ? [{ startTime: "09:00", endTime: "18:00" }] : [],
+                        active ? [{ startTime: "", endTime: "" }] : [],
                       );
                     }}
                     className="accent-blue-600"
@@ -395,7 +424,7 @@ function AvailabilityEditor({
         )}
       </form>
 
-      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
           <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-800">
             <CalendarX aria-hidden="true" className="h-5 w-5 text-rose-600" /> Bloqueos de agenda
@@ -458,7 +487,7 @@ function AvailabilityEditor({
               </div>
               <label className="grid gap-1 text-xs font-medium text-slate-700">
                 Motivo (opcional)
-                <input name="reason" className={inputClass} />
+                <input name="reason" className={`${inputClass} w-full min-w-0`} />
               </label>
               <div className="flex flex-wrap justify-end gap-2">
                 <button
@@ -509,7 +538,7 @@ function AvailabilityEditor({
                 key={id}
                 className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3"
               >
-                <div>
+                <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-slate-800">
                     <time dateTime={date}>{date.split("-").reverse().join("/")}</time>
                     <span className="ml-2 text-xs font-medium text-slate-600">
@@ -518,7 +547,7 @@ function AvailabilityEditor({
                         : `${startTime} a ${endTime}`}
                     </span>
                   </p>
-                  {reason && <p className="mt-1 text-xs text-slate-600">{reason}</p>}
+                  {reason && <p className="mt-1 break-words text-xs text-slate-600">{reason}</p>}
                 </div>
                 <button
                   type="button"

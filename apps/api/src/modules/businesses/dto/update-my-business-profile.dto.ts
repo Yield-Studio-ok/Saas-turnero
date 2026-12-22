@@ -31,6 +31,10 @@ class BookingThemeDto {
   primaryColor?: string;
 
   @IsOptional()
+  @Matches(/^#[0-9a-f]{6}$/i)
+  backgroundColor?: string | null;
+
+  @IsOptional()
   @IsIn(["light", "dark"])
   themeMode?: "light" | "dark";
 }

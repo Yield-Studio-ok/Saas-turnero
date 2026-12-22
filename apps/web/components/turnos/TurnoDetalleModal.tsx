@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import AlertDialog from "@/components/ui/AlertDialog";
 import { Star } from "lucide-react";
+import { paymentLabel, salonAppointmentEnded, salonPaymentMethods } from "@/lib/salon-payment";
 import { useAuth } from "@/lib/auth-context";
 import { calculateEndTime } from "@/lib/appointments-service";
 import { apiFetch } from "@/lib/api";
@@ -34,6 +35,9 @@ export interface Turno {
   precio?: number;
   estado?: "confirmado" | "pendiente" | "completado" | "cancelado";
   metodoPago?: string;
+  expectedPaymentMethod?: string | null;
+  actualPaymentMethod?: string | null;
+  endTime?: string;
   fecha?: string;
   notas?: string;
 }
@@ -45,7 +49,7 @@ interface TurnoDetalleModalProps {
   onRescheduled?: () => void;
   onCompleteTurno?: (
     turnoId: number | string,
-    data: { paidAmount?: number; tip?: number },
+    data: { paidAmount: number; tip?: number; actualPaymentMethod: string },
   ) => void | Promise<void>;
 }
 
@@ -79,13 +83,15 @@ export default function TurnoDetalleModal({
   onCompleteTurno,
   onRescheduled,
 }: TurnoDetalleModalProps) {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const [rescheduling, setRescheduling] = useState(false);
   const [rescheduleError, setRescheduleError] = useState("");
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isCompleteOpen, setIsCompleteOpen] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
   const [paidAmount, setPaidAmount] = useState<string>("");
+  const [actualPaymentMethod, setActualPaymentMethod] = useState("efectivo");
+  const [completionError, setCompletionError] = useState("");
   const [tip, setTip] = useState<string>("");
   const [isCancelling, setIsCancelling] = useState(false);
 
@@ -158,14 +164,29 @@ export default function TurnoDetalleModal({
     if (!onCompleteTurno || !turno) return;
     try {
       setIsCompleting(true);
+      setCompletionError("");
+      if (
+        paidAmount.trim() === "" ||
+        !Number.isFinite(Number(paidAmount)) ||
+        Number(paidAmount) < 0 ||
+        (tip !== "" && (!Number.isFinite(Number(tip)) || Number(tip) < 0))
+      ) {
+        throw new Error("Ingresá un monto cobrado válido.");
+      }
+      await onCompleteTurno(turno.id, {
+        paidAmount: Number(paidAmount),
+        tip: tip === "" ? undefined : Number(tip),
+        actualPaymentMethod,
+      });
 
       // Enviar reseña/calificación del cliente a la base de datos
       try {
         const clientData = getClienteDatos(turno.cliente);
         await apiFetch("/reviews/customer", {
           method: "POST",
+          token: token || undefined,
           body: JSON.stringify({
-            businessId: "demo-tenant",
+            businessId: user?.tenantId,
             employeeId: turno.empleadoId?.toString(),
             customerName: clientData.nombre,
             customerEmail: clientData.email,
@@ -180,15 +201,9 @@ export default function TurnoDetalleModal({
         console.error("Error rating customer:", rateErr);
       }
 
-      await Promise.resolve(
-        onCompleteTurno(turno.id, {
-          paidAmount: Number(paidAmount) || undefined,
-          tip: Number(tip) || undefined,
-        }),
-      );
       setIsCompleteOpen(false);
     } catch (error) {
-      console.error("Error al completar el turno:", error);
+      setCompletionError(error instanceof Error ? error.message : "No se pudo completar el turno.");
     } finally {
       setIsCompleting(false);
     }
@@ -243,18 +258,18 @@ export default function TurnoDetalleModal({
         aria-labelledby="modal-turno-titulo"
       >
         <div
-          className="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden border border-gray-100 transition-all transform flex flex-col max-h-[90vh]"
+          className="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden border border-gray-100 transition-all transform flex flex-col max-h-[calc(100dvh-2rem)]"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Cabecera del Modal */}
-          <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/70">
-            <div className="flex items-center gap-3">
-              <div>
-                <div className="flex items-center gap-2">
+          <div className="px-4 sm:px-6 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2 bg-gray-50/70 shrink-0">
+            <div className="min-w-0 flex items-center gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <h3 id="modal-turno-titulo" className="text-lg font-bold text-gray-900">
                     Detalle del Turno
                   </h3>
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded bg-gray-200 text-gray-700">
+                  <span className="max-w-[7rem] truncate text-xs font-semibold px-2 py-0.5 rounded bg-gray-200 text-gray-700">
                     #{turno.id}
                   </span>
                 </div>
@@ -262,7 +277,7 @@ export default function TurnoDetalleModal({
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${estadoBadgeConfig.badgeClass}`}
               >
@@ -288,7 +303,7 @@ export default function TurnoDetalleModal({
           </div>
 
           {/* Contenido Principal con Scroll */}
-          <div className="p-6 space-y-6 overflow-y-auto">
+          <div className="p-4 sm:p-6 space-y-6 overflow-y-auto overscroll-contain">
             {/* Banner de Estado Cancelado */}
             {estado === "cancelado" && (
               <div
@@ -317,11 +332,11 @@ export default function TurnoDetalleModal({
               </div>
             )}
 
-            {/* Tarjeta de Informaci�n del Cliente */}
+            {/* Tarjeta de Información del Cliente */}
             <div className="bg-gray-50/60 rounded-xl p-4 border border-gray-100 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                  Informaci�n del Cliente
+                  Información del Cliente
                 </span>
                 {cliente.historialTurnos && (
                   <span className="text-xs text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full font-medium">
@@ -404,7 +419,7 @@ export default function TurnoDetalleModal({
                 </div>
               </div>
 
-              {/* Acciones de contacto r�pido */}
+              {/* Acciones de contacto rápido */}
               {cliente.telefono && (
                 <div className="pt-2 flex items-center gap-2 border-t border-gray-200/60">
                   <a
@@ -444,7 +459,7 @@ export default function TurnoDetalleModal({
               {(cliente.notas || turno.notas) && (
                 <div className="bg-amber-50/70 border border-amber-200/70 rounded-lg p-2.5 text-xs text-amber-900 mt-2">
                   <span className="font-semibold block mb-0.5 text-amber-800">
-                    Nota / Observaci�n:
+                    Nota / Observación:
                   </span>
                   <p className="leading-relaxed">{cliente.notas || turno.notas}</p>
                 </div>
@@ -457,7 +472,7 @@ export default function TurnoDetalleModal({
                 Detalles del Servicio
               </span>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* Servicio */}
                 <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
                   <div className="flex items-center gap-1.5 text-xs text-gray-500 mb-1">
@@ -508,7 +523,7 @@ export default function TurnoDetalleModal({
                   <div className="text-xs text-gray-500 mt-0.5">Asignado</div>
                 </div>
 
-                {/* Horario y Duraci�n */}
+                {/* Horario y Duración */}
                 <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
                   <div className="flex items-center gap-1.5 text-xs text-gray-500 mb-1">
                     <svg
@@ -530,7 +545,7 @@ export default function TurnoDetalleModal({
                   <div className="text-xs text-gray-500 mt-0.5">{fechaTexto}</div>
                 </div>
 
-                {/* Pago / Facturaci�n */}
+                {/* Pago / Facturación */}
                 <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
                   <div className="flex items-center gap-1.5 text-xs text-gray-500 mb-1">
                     <svg
@@ -549,10 +564,16 @@ export default function TurnoDetalleModal({
                     <span>Pago</span>
                   </div>
                   <div className="font-semibold text-gray-900 text-sm">
-                    {turno.metodoPago || "En el local"}
+                    {paymentLabel(turno.actualPaymentMethod ?? turno.expectedPaymentMethod) ||
+                      turno.metodoPago ||
+                      "En el local"}
                   </div>
                   <div className="text-xs text-gray-500 mt-0.5">
-                    {estado === "cancelado" ? "Cancelado" : "Pendiente de cobro"}
+                    {estado === "cancelado"
+                      ? "Cancelado"
+                      : estado === "completado"
+                        ? "Visita completada"
+                        : "Medio previsto"}
                   </div>
                 </div>
               </div>
@@ -618,7 +639,7 @@ export default function TurnoDetalleModal({
             </details>
           )}
           {/* Footer con Acciones */}
-          <div className="px-6 py-4 border-t border-gray-100 bg-gray-50 flex items-center justify-between gap-3">
+          <div className="px-4 sm:px-6 py-4 border-t border-gray-100 bg-gray-50 flex flex-wrap items-center justify-between gap-3 shrink-0">
             <div>
               {onCancelTurno && estado !== "cancelado" && estado !== "completado" ? (
                 <button
@@ -651,6 +672,22 @@ export default function TurnoDetalleModal({
             </div>
 
             <div className="flex items-center gap-2">
+              {onCompleteTurno &&
+                ["confirmado", "pendiente"].includes(estado) &&
+                salonAppointmentEnded(turno.fecha, turno.endTime) && (
+                  <button
+                    type="button"
+                    className="rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white"
+                    onClick={() => {
+                      setPaidAmount(turno.precio?.toString() ?? "");
+                      setActualPaymentMethod(turno.expectedPaymentMethod || "efectivo");
+                      setCompletionError("");
+                      setIsCompleteOpen(true);
+                    }}
+                  >
+                    Completar visita
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={onClose}
@@ -663,7 +700,7 @@ export default function TurnoDetalleModal({
         </div>
       </div>
 
-      {/* Di�logo de Confirmaci�n de Cancelaci�n */}
+      {/* Diálogo de Confirmación de Cancelación */}
       <AlertDialog
         isOpen={isCompleteOpen}
         onClose={() => {
@@ -676,7 +713,7 @@ export default function TurnoDetalleModal({
         cancelText="Cancelar"
       >
         <div className="space-y-4 py-2">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-gray-700 mb-1">
                 Monto Cobrado
@@ -684,6 +721,9 @@ export default function TurnoDetalleModal({
               <input
                 type="number"
                 className="w-full border-gray-300 rounded-lg shadow-xs focus:ring-blue-500 focus:border-blue-500 text-sm p-2 border"
+                id="completed-paid-amount"
+                min="0"
+                step="0.01"
                 placeholder={turno?.precio ? `$${turno.precio}` : "Ej. 3500"}
                 value={paidAmount}
                 onChange={(e) => setPaidAmount(e.target.value)}
@@ -703,6 +743,25 @@ export default function TurnoDetalleModal({
             </div>
           </div>
 
+          <label className="block space-y-1 text-sm">
+            <span className="font-semibold">Medio de pago real</span>
+            <select
+              className="w-full rounded-lg border border-slate-300 p-2"
+              value={actualPaymentMethod}
+              onChange={(event) => setActualPaymentMethod(event.target.value)}
+            >
+              {salonPaymentMethods.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {completionError && (
+            <p role="alert" className="text-sm text-rose-700">
+              {completionError}
+            </p>
+          )}
           <div className="border-t border-gray-200 pt-3 space-y-3">
             <span className="block text-xs font-bold uppercase tracking-wider text-slate-500">
               Calificación del Cliente
@@ -735,11 +794,10 @@ export default function TurnoDetalleModal({
 
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1">Asistencia</label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {[
                   { value: "a_tiempo", label: "Puntual" },
                   { value: "tarde", label: "Llegó tarde" },
-                  { value: "no_asistio", label: "No asistió" },
                 ].map((opt) => (
                   <button
                     key={opt.value}
@@ -780,9 +838,9 @@ export default function TurnoDetalleModal({
         }}
         onConfirm={handleConfirmCancel}
         isLoading={isCancelling}
-        title="�Confirmar cancelaci�n del turno?"
+        title="¿Confirmar cancelación del turno?"
         variant="danger"
-        confirmText={isCancelling ? "Cancelando..." : "S�, cancelar turno"}
+        confirmText={isCancelling ? "Cancelando..." : "Sí, cancelar turno"}
         cancelText="No, conservar turno"
         icon={
           <svg
@@ -802,7 +860,7 @@ export default function TurnoDetalleModal({
         description={
           <div className="space-y-3">
             <p className="text-gray-600">
-              �Est�s seguro de que deseas cancelar la cita de{" "}
+              ¿Estás seguro de que deseas cancelar la cita de{" "}
               <span className="font-semibold text-gray-900">{cliente.nombre}</span>?
             </p>
 
@@ -828,7 +886,7 @@ export default function TurnoDetalleModal({
             </div>
 
             <p className="text-xs text-amber-700 bg-amber-50/80 border border-amber-200/80 rounded-lg p-2.5 leading-relaxed">
-              El horario quedar� inmediatamente liberado en la grilla y el turno cambiar� a estado
+              El horario quedará inmediatamente liberado en la grilla y el turno cambiará a estado
               cancelado.
             </p>
           </div>

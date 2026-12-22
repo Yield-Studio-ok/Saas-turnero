@@ -94,7 +94,34 @@ export class AuthService implements OnModuleInit {
 
   async verifyToken(token: string): Promise<AuthUser> {
     if (this.firebase.isEnabled()) {
-      return this.firebase.verifyIdToken(token);
+      const { emailVerified, ...user } = await this.firebase.verifyIdToken(token);
+      if (user.role !== "user" && user.role !== "employee") return user;
+
+      // Employee assignment comes from the current roster, not stale token claims.
+      const unassigned = { ...user, tenantId: undefined };
+      if (!emailVerified || !user.email) return unassigned;
+
+      const employees = await this.prisma.employee.findMany({
+        where: { email: { equals: user.email, mode: "insensitive" } },
+        select: {
+          id: true,
+          business: { select: { id: true, name: true, plan: true } },
+        },
+        take: 2,
+      });
+      if (employees.length !== 1) {
+        return { ...unassigned, role: employees.length ? "employee" : user.role };
+      }
+
+      const employee = employees[0];
+      return {
+        ...unassigned,
+        role: "employee",
+        employeeId: employee.id,
+        tenantId: employee.business.id,
+        businessName: employee.business.name,
+        plan: employee.business.plan,
+      };
     }
 
     const payload = this.jwt.verify<{

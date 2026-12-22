@@ -107,7 +107,7 @@ function EmployeeDashboardHome({ user, token }: { user: ExtendedUser; token: str
 
       {/* Today's Appointments List */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+        <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-wrap gap-3 items-center justify-between">
           <div>
             <h2 className="text-lg font-bold text-slate-800">Mis Citas del Día</h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -153,9 +153,11 @@ function EmployeeDashboardHome({ user, token }: { user: ExtendedUser; token: str
                       {appt.startTime}
                     </div>
                   </div>
-                  <div>
-                    <h3 className="font-semibold text-slate-800 text-sm">{appt.customerName}</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                  <div className="min-w-0">
+                    <h3 className="font-semibold text-slate-800 text-sm break-words">
+                      {appt.customerName}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5 break-words">
                       {appt.serviceName || "Servicio"}
                     </p>
                     <span className="text-[11px] text-slate-400">

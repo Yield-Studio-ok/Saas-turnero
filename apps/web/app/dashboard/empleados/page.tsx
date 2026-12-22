@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { apiFetch } from "@/lib/api";
+import { auth } from "@/lib/firebase";
+import { sendPasswordResetEmail } from "firebase/auth";
 import { Users, Plus, Mail, Phone, Clock, Sparkles, AlertCircle } from "lucide-react";
 import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
 
@@ -157,6 +159,19 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
     }, "No se pudo eliminar el empleado.");
   };
 
+  const handleInvite = (id: string) => {
+    void runMutation(async () => {
+      const { email } = await apiFetch<{ email: string }>(`/employees/${id}/invite`, {
+        method: "POST",
+        token,
+      });
+      await sendPasswordResetEmail(auth, email, {
+        url: new URL("/login?employee=1", window.location.origin).href,
+      });
+      triggerNotification(`Invitación enviada a ${email}.`);
+    }, "No se pudo enviar la invitación.");
+  };
+
   const handleToggleShift = (id: string) => {
     void runMutation(async () => {
       await apiFetch(`/employees/${id}/shift`, { method: "POST", token });
@@ -170,7 +185,7 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
       {notification && (
         <div
           role={notification.error ? "alert" : "status"}
-          className="fixed top-6 right-6 z-[60] bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2 text-sm border border-slate-700 animate-in fade-in slide-in-from-top-4"
+          className="fixed top-4 left-4 right-4 sm:left-auto sm:top-6 sm:right-6 sm:max-w-md z-[60] bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2 text-sm border border-slate-700 animate-in fade-in slide-in-from-top-4"
         >
           {notification.error ? (
             <AlertCircle className="w-4 h-4 text-rose-400" />
@@ -186,7 +201,7 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
         <div>
           <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Gestión de Empleados</h2>
           <p className="text-slate-500 text-sm mt-0.5">
-            Administra a tu equipo de trabajo y asígnales accesos mediante su cuenta de Gmail.
+            Administrá tu equipo e invitá a cada persona con su correo.
           </p>
         </div>
         <button
@@ -228,96 +243,112 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
             <Users className="w-12 h-12 mx-auto stroke-1 text-slate-300 mb-3" />
             <p className="font-medium text-slate-600">No hay empleados registrados</p>
             <p className="text-sm text-slate-400 mt-1">
-              Agrega a tus profesionales vinculando su cuenta de Gmail para darles acceso.
+              Agregá a tus profesionales para poder invitarlos al equipo.
             </p>
           </div>
         ) : (
-          <table className="min-w-full divide-y divide-slate-100">
-            <thead className="bg-slate-50/75">
-              <tr>
-                <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Profesional
-                </th>
-                <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Gmail / Acceso
-                </th>
-                <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Teléfono
-                </th>
-                <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Fichaje
-                </th>
-                <th className="px-6 py-3.5 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Acciones
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {empleados.map((empleado) => (
-                <tr key={empleado.id} className="hover:bg-slate-50/60 transition">
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs uppercase">
-                        {empleado.nombre.slice(0, 2)}
-                      </div>
-                      <span className="text-sm font-semibold text-slate-900">
-                        {empleado.nombre}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">
-                    {empleado.email ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium">
-                        <Mail className="w-3.5 h-3.5 text-slate-500" />
-                        {empleado.email}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
-                        Sin Gmail asignado
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">
-                    {empleado.telefono ? (
-                      <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
-                        <Phone className="w-3.5 h-3.5 text-slate-400" />
-                        {empleado.telefono}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-slate-400">-</span>
-                    )}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm">
-                    <button
-                      onClick={() => handleToggleShift(empleado.id)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                        empleado.isClockedIn
-                          ? "bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
-                          : "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
-                      }`}
-                    >
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>{empleado.isClockedIn ? "Fichar Salida" : "Fichar Entrada"}</span>
-                    </button>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm">
-                    <button
-                      onClick={() => handleOpenModal(empleado)}
-                      className="text-blue-600 hover:text-blue-800 font-medium mr-4 transition cursor-pointer"
-                    >
-                      Editar
-                    </button>
-                    <button
-                      onClick={() => setItemToDelete(empleado)}
-                      className="text-rose-600 hover:text-rose-800 font-medium transition cursor-pointer"
-                    >
-                      Eliminar
-                    </button>
-                  </td>
+          <div
+            className="overflow-x-auto"
+            tabIndex={0}
+            role="region"
+            aria-label="Lista de empleados"
+          >
+            <table className="min-w-full divide-y divide-slate-100">
+              <thead className="bg-slate-50/75">
+                <tr>
+                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Profesional
+                  </th>
+                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Correo de acceso
+                  </th>
+                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Teléfono
+                  </th>
+                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Fichaje
+                  </th>
+                  <th className="px-6 py-3.5 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Acciones
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {empleados.map((empleado) => (
+                  <tr key={empleado.id} className="hover:bg-slate-50/60 transition">
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs uppercase">
+                          {empleado.nombre.slice(0, 2)}
+                        </div>
+                        <span className="text-sm font-semibold text-slate-900">
+                          {empleado.nombre}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">
+                      {empleado.email ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium">
+                          <Mail className="w-3.5 h-3.5 text-slate-500" />
+                          {empleado.email}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                          Sin correo asignado
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">
+                      {empleado.telefono ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                          <Phone className="w-3.5 h-3.5 text-slate-400" />
+                          {empleado.telefono}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400">-</span>
+                      )}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm">
+                      <button
+                        onClick={() => handleToggleShift(empleado.id)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                          empleado.isClockedIn
+                            ? "bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
+                            : "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                        }`}
+                      >
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>{empleado.isClockedIn ? "Fichar Salida" : "Fichar Entrada"}</span>
+                      </button>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-right text-sm">
+                      {empleado.email && (
+                        <button
+                          type="button"
+                          onClick={() => handleInvite(empleado.id)}
+                          className="mr-4 font-medium text-blue-600 hover:text-blue-800"
+                        >
+                          Enviar invitación
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleOpenModal(empleado)}
+                        className="text-blue-600 hover:text-blue-800 font-medium mr-4 transition cursor-pointer"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        onClick={() => setItemToDelete(empleado)}
+                        className="text-rose-600 hover:text-rose-800 font-medium transition cursor-pointer"
+                      >
+                        Eliminar
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -336,7 +367,7 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
       {/* Modal Empleado */}
       {showModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
             <h3 className="text-lg font-bold text-slate-900 mb-4">
               {editingId ? "Editar Empleado" : "Nuevo Empleado"}
             </h3>
@@ -354,22 +385,21 @@ function Empleados({ businessId, token }: { businessId: string; token: string })
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700">
-                  Gmail de Acceso (Google Account)
-                </label>
+                <label className="block text-sm font-medium text-slate-700">Correo de acceso</label>
                 <div className="relative mt-1">
                   <Mail className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
                   <input
                     type="email"
                     required
-                    placeholder="empleado@gmail.com"
+                    placeholder="empleado@ejemplo.com"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                     className="block w-full pl-9 rounded-xl border-slate-200 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2.5 text-sm"
                   />
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  El empleado utilizará este Gmail para iniciar sesión en el portal de empleados.
+                  El empleado puede usar Google o configurar su contraseña desde el correo de
+                  invitación.
                 </p>
               </div>
 

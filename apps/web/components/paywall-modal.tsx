@@ -80,7 +80,7 @@ export function PaywallModal({
       />
 
       <div
-        className={`relative w-full max-w-lg mx-4 bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-3xl shadow-2xl overflow-hidden transform transition-all duration-300 ${isOpen ? "scale-100 translate-y-0" : "scale-95 translate-y-4"}`}
+        className={`relative w-full max-w-lg mx-4 max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-3xl shadow-2xl transform transition-all duration-300 ${isOpen ? "scale-100 translate-y-0" : "scale-95 translate-y-4"}`}
       >
         <div className="absolute top-0 right-0 p-4">
           <button
@@ -98,7 +98,7 @@ export function PaywallModal({
           </button>
         </div>
 
-        <div className="p-8 sm:p-10 text-center">
+        <div className="p-6 sm:p-10 text-center">
           <div className="mx-auto w-20 h-20 bg-gradient-to-tr from-amber-400 to-orange-500 rounded-full flex items-center justify-center mb-6 shadow-[0_0_30px_rgba(245,158,11,0.5)]">
             <svg
               className="w-10 h-10 text-white"

@@ -1,5 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenerativeAI, GoogleGenerativeAIFetchError } from "@google/generative-ai";
 import { PrismaService } from "../../prisma/prisma.service";
 import type { AuthUser } from "../auth/auth.types";
 
@@ -93,6 +93,14 @@ export class ChatbotService {
     const intent = localIntent ?? (await this.classifyWithGemini(message, user.role, sections));
 
     switch (intent) {
+      case "unavailable": {
+        const guidance = isEmployee
+          ? "Podés consultar tus reservas en Mis Turnos y tus bloqueos en Disponibilidad."
+          : "Podés consultar la agenda del local en Turnos y tus servicios en Catálogo.";
+        return {
+          reply: `El asistente no pudo interpretar la consulta en este momento. Volvé a intentar. ${guidance}`,
+        };
+      }
       case "appointmentsToday":
       case "serviceCount":
       case "teamCount":
@@ -220,9 +228,9 @@ export class ChatbotService {
     message: string,
     role: string,
     sections: string,
-  ): Promise<Intent | undefined> {
+  ): Promise<Intent | "unavailable" | undefined> {
     const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) return undefined;
+    if (!apiKey) return "unavailable";
 
     try {
       this.genAI ??= new GoogleGenerativeAI(apiKey);
@@ -239,8 +247,14 @@ export class ChatbotService {
       const result = await model.generateContent(message, { signal: AbortSignal.timeout(5000) });
       const intent = result.response.text().trim();
       if (Object.prototype.hasOwnProperty.call(intents, intent)) return intent as Intent;
-    } catch {
-      this.logger.warn("Gemini did not classify the chatbot message");
+    } catch (error) {
+      const status = error instanceof GoogleGenerativeAIFetchError ? error.status : undefined;
+      this.logger.warn(
+        status
+          ? `Gemini chatbot request failed with HTTP ${status}`
+          : "Gemini chatbot request failed",
+      );
+      return "unavailable";
     }
     return undefined;
   }

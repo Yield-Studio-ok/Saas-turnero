@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useEffect } from "react";
 
@@ -72,10 +72,10 @@ export default function AlertDialog({
       aria-describedby="alert-dialog-description"
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-gray-100 transition-all transform flex flex-col"
+        className="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[calc(100dvh-2rem)] overflow-hidden border border-gray-100 transition-all transform flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="p-6">
+        <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain">
           <div className="flex items-start gap-4">
             <div
               className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 ${variantStyles.iconBg}`}
@@ -110,7 +110,7 @@ export default function AlertDialog({
           {children && <div className="mt-4">{children}</div>}
         </div>
 
-        <div className="px-6 py-4 bg-gray-50 border-t border-gray-100 flex items-center justify-end gap-3">
+        <div className="px-4 sm:px-6 py-4 bg-gray-50 border-t border-gray-100 flex flex-wrap items-center justify-end gap-3 shrink-0">
           <button
             type="button"
             disabled={isLoading}

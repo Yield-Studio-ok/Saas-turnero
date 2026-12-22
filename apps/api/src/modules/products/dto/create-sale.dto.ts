@@ -1,4 +1,18 @@
-import { IsString, IsOptional, IsNumber, IsNotEmpty, Min } from "class-validator";
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  ValidateNested,
+} from "class-validator";
+import { Type } from "class-transformer";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 
 export class CreateProductSaleDto {
@@ -18,8 +32,9 @@ export class CreateProductSaleDto {
   employeeId: string;
 
   @ApiPropertyOptional({ default: 1, description: "Quantity of items sold" })
-  @IsNumber()
+  @IsInt()
   @Min(1)
+  @Max(2147483647)
   @IsOptional()
   quantity?: number;
 
@@ -35,10 +50,47 @@ export class CreateProductSaleDto {
 
   @ApiProperty({ description: "Payment method: cash, card, transfer", example: "cash" })
   @IsString()
-  @IsNotEmpty()
+  @IsIn(["cash", "card", "transfer", "efectivo", "tarjeta", "transferencia"])
   paymentMethod: string;
 
   @ApiPropertyOptional({ description: "Optional name of the customer" })
+  @IsString()
+  @IsOptional()
+  clientName?: string;
+}
+
+class CounterSaleItemDto {
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  productId: string;
+
+  @ApiProperty()
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  quantity: number;
+}
+
+export class CreateCartSaleDto {
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  businessId: string;
+
+  @ApiProperty({ type: [CounterSaleItemDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => CounterSaleItemDto)
+  items: CounterSaleItemDto[];
+
+  @ApiProperty({ enum: ["efectivo", "tarjeta", "transferencia"] })
+  @IsIn(["efectivo", "tarjeta", "transferencia"])
+  paymentMethod: string;
+
+  @ApiPropertyOptional()
   @IsString()
   @IsOptional()
   clientName?: string;

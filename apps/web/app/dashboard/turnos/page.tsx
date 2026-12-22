@@ -11,11 +11,13 @@ import { useDailyAppointments } from "@/hooks/useDailyAppointments";
 import { AppointmentsService } from "@/lib/appointments-service";
 import { Appointment } from "@/types/appointment";
 import { useAuth } from "@/lib/auth-context";
+import { apiFetch } from "@/lib/api";
 
 const mapAppointmentToTurno = (appt: Appointment): Turno => {
   const [hours, minutes] = appt.startTime.split(":").map(Number);
   const horaInicio = hours + minutes / 60;
-  const duracion = appt.duration / 60;
+  const [endHour, endMinute] = appt.endTime.split(":").map(Number);
+  const duracion = endHour + endMinute / 60 - horaInicio;
 
   return {
     id: appt.id,
@@ -43,6 +45,9 @@ const mapAppointmentToTurno = (appt: Appointment): Turno => {
             ? "completado"
             : "confirmado") as any,
     fecha: appt.date,
+    endTime: appt.endTime,
+    expectedPaymentMethod: appt.expectedPaymentMethod,
+    actualPaymentMethod: appt.actualPaymentMethod,
   };
 };
 
@@ -88,6 +93,20 @@ export default function TurnosPage() {
   const currentStaff =
     staffResult?.businessId === tenantId && staffResult?.token === token ? staffResult : null;
   const empleados = currentStaff?.employees ?? [];
+  const [salonHours, setSalonHours] = useState<{ businessId: string; openHours?: string }>();
+  useEffect(() => {
+    if (!tenantId) return;
+    const controller = new AbortController();
+    apiFetch<{ openHours?: string }>(`/businesses/public/${encodeURIComponent(tenantId)}`, {
+      signal: controller.signal,
+    })
+      .then(({ openHours }) => {
+        if (!controller.signal.aborted) setSalonHours({ businessId: tenantId, openHours });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [tenantId]);
+
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<"day" | "week">("day");
   const [selectedTurnoId, setSelectedTurnoId] = useState<string | number | null>(null);
@@ -102,6 +121,7 @@ export default function TurnosPage() {
   const { appointments, error, refresh } = useDailyAppointments(tenantId, selectedDate, {
     token: isEmployee || isOwner ? token : null,
     employeeId: isOwner ? activeEmployeeFilter?.id : undefined,
+    week: viewMode === "week",
   });
   const visibleEmployeeIds = new Set(filteredEmpleados.map((employee) => employee.id));
   const turnos = appointments
@@ -122,7 +142,7 @@ export default function TurnosPage() {
 
   const handleCompleteTurno = async (
     turnoId: number | string,
-    data: { paidAmount?: number; tip?: number },
+    data: { paidAmount: number; tip?: number; actualPaymentMethod: string },
   ) => {
     if (!token) return;
     setActionError("");
@@ -135,6 +155,7 @@ export default function TurnosPage() {
       refresh();
     } catch {
       setActionError("No pudimos completar el turno.");
+      throw new Error("No pudimos completar el turno.");
     }
   };
 
@@ -184,11 +205,7 @@ export default function TurnosPage() {
               <span className="px-2.5 py-0.5 text-xs font-semibold bg-blue-100 text-blue-700 rounded-full border border-blue-200">
                 Empleado
               </span>
-            ) : (
-              <span className="px-2.5 py-0.5 text-xs font-semibold bg-slate-100 text-slate-600 rounded-full border border-slate-200">
-                Apple Calendar / Cron
-              </span>
-            )}
+            ) : null}
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
             {isEmployee
@@ -196,7 +213,7 @@ export default function TurnosPage() {
               : "Línea de tiempo diaria y semanal. Presiona [N] para nuevo turno, [W] semana o [D] día."}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           {isEmployee ? (
             <div className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 border border-blue-200 text-blue-700 rounded-xl text-xs font-semibold">
               <UserCheck className="w-4 h-4 text-blue-600" />
@@ -204,8 +221,9 @@ export default function TurnosPage() {
             </div>
           ) : (
             isOwner && (
-              <div className="w-56">
+              <div className="w-full min-w-0 sm:w-56">
                 <CustomSelect
+                  aria-label="Filtrar agenda por profesional"
                   value={selectedEmployeeFilter}
                   onChange={(val) => setSelectedEmployeeFilter(val as string)}
                   options={[
@@ -257,7 +275,7 @@ export default function TurnosPage() {
                 }
               : undefined
           }
-          isEmployeeView={isEmployee}
+          openHours={salonHours?.businessId === tenantId ? salonHours?.openHours : undefined}
         />
       </div>
 
