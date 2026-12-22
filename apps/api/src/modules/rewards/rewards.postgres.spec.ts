@@ -20,10 +20,16 @@ const url = process.env.REWARDS_TEST_DATABASE_URL;
   const otherBusiness = randomUUID();
   const employeeIds = [randomUUID(), randomUUID()];
   const serviceId = randomUUID();
-  const date = "2027-01-04";
+  const pastDate = "2026-01-05";
+  const futureDate = "2027-01-04";
   let rewardId: string;
 
-  const booking = (startTime: string, endTime: string, employeeId = employeeIds[0]) => ({
+  const booking = (
+    startTime: string,
+    endTime: string,
+    date = futureDate,
+    employeeId = employeeIds[0],
+  ) => ({
     businessId,
     employeeId,
     serviceId,
@@ -79,7 +85,10 @@ const url = process.env.REWARDS_TEST_DATABASE_URL;
   });
 
   it("credits a completed visit and linked one-star review once, atomically redeems and refunds", async () => {
-    const visit = await bookings.createAppointment(booking("09:00", "09:30"), customer.uid);
+    const visit = await bookings.createAppointment(
+      booking("09:00", "09:30", pastDate),
+      customer.uid,
+    );
     const review = { businessId, appointmentId: visit.id, rating: 1 };
     await expect(reviews.create(review, customer)).rejects.toMatchObject({ status: 400 });
     await Promise.all(
@@ -113,7 +122,10 @@ const url = process.env.REWARDS_TEST_DATABASE_URL;
       bookings.createAppointment({ ...offer, quotedRewardCost: 6 }, customer.uid),
     ).rejects.toMatchObject({ status: 422 });
     await expect(
-      bookings.createAppointment({ ...offer, startTime: "09:00", endTime: "09:30" }, customer.uid),
+      bookings.createAppointment(
+        { ...offer, date: pastDate, startTime: "09:00", endTime: "09:30" },
+        customer.uid,
+      ),
     ).rejects.toMatchObject({ status: 409 });
     expect(await rewards.myBalance(businessId, customer)).toEqual({ points: 10 });
 
@@ -147,7 +159,11 @@ const url = process.env.REWARDS_TEST_DATABASE_URL;
     expect(redeemed.redeemedRewardName).toBe("Tratamiento");
 
     await expect(
-      bookings.reschedule(owner, redeemed.id, { date, startTime: "11:00", endTime: "11:30" }),
+      bookings.reschedule(owner, redeemed.id, {
+        date: futureDate,
+        startTime: "11:00",
+        endTime: "11:30",
+      }),
     ).resolves.toMatchObject({
       id: redeemed.id,
       redeemedRewardId: rewardId,
