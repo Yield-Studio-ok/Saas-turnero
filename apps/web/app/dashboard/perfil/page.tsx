@@ -837,7 +837,11 @@ function PerfilNegocio({ user, token }: { user: ExtendedUser; token: string }) {
               Vista Previa de tu Portada en /book/{businessId}
             </span>
             <div
-              style={{ backgroundColor: bookingTheme.backgroundColor ?? undefined }}
+              data-dashboard-theme-isolate="true"
+              style={{
+                colorScheme: bookingTheme.themeMode === "dark" ? "dark" : "light",
+                backgroundColor: bookingTheme.backgroundColor ?? undefined,
+              }}
               className={`rounded-xl p-3 ${bookingTheme.themeMode === "dark" ? "bg-slate-950" : "bg-slate-100"}`}
             >
               <div
