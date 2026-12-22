@@ -222,6 +222,7 @@ describe("Appointments", () => {
           customerEmail: "juan@example.com",
           customerPhone: "+5491122334455",
           notes: "Corte clasico",
+          agreedPrice: 2500,
           businessId: "biz-1",
           employeeId: "emp-1",
           serviceId: "srv-1",
@@ -540,6 +541,130 @@ describe("Appointments", () => {
           endTime: "12:00",
         }),
       ).resolves.toMatchObject({ startTime: "10:30", endTime: "12:00" });
+    });
+  });
+
+  describe("Cross-ticket integration: TURN-139 x TURN-140 (agreed price & reschedule duration)", () => {
+    it("freezes agreedPrice and booked duration across agenda, reschedule, public link slots, and cancellation after EmployeeService changes", async () => {
+      const futureDate = "2099-05-04";
+      const baseService = { id: "srv-color", name: "Coloración", duration: 45, price: 12000 };
+      let currentOverride = {
+        employeeId: "emp-1",
+        serviceId: "srv-color",
+        isActive: true,
+        customDuration: 60,
+        customPrice: 15000,
+      };
+      let storedAppointment: any = null;
+
+      mockPrisma.service.findUnique.mockResolvedValue(baseService);
+      mockPrisma.schedule.findMany.mockResolvedValue([{ startTime: "09:00", endTime: "12:00" }]);
+      mockPrisma.employeeService.findMany.mockImplementation(() =>
+        Promise.resolve([currentOverride]),
+      );
+      mockPrisma.employeeService.findUnique.mockImplementation(() =>
+        Promise.resolve(currentOverride),
+      );
+      mockPrisma.appointmentNotification = {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      };
+      mockPrisma.appointment.create.mockImplementation(({ data }: { data: any }) => {
+        storedAppointment = {
+          id: "appt-cross-1",
+          ...data,
+          service: baseService,
+          employee: { id: "emp-1", name: "Juan Barbero" },
+          business: { id: "biz-1", name: "Barberia Central" },
+        };
+        return Promise.resolve({ ...storedAppointment });
+      });
+      mockPrisma.appointment.findMany.mockImplementation(({ where }: { where: any }) => {
+        if (!storedAppointment) return Promise.resolve([]);
+        if (where.id?.not === storedAppointment.id) return Promise.resolve([]);
+        return Promise.resolve([{ ...storedAppointment }]);
+      });
+      mockPrisma.appointment.findUnique.mockImplementation(({ where }: { where: any }) => {
+        if (!storedAppointment || where.id !== storedAppointment.id) return Promise.resolve(null);
+        return Promise.resolve({ ...storedAppointment });
+      });
+      mockPrisma.appointment.update.mockImplementation(({ data }: { data: any }) => {
+        storedAppointment = { ...storedAppointment, ...data };
+        return Promise.resolve({ ...storedAppointment });
+      });
+
+      // 1) Reservar servicio con tarifa/duración personalizada (60 min / $15.000) -> persiste agreedPrice: 15000
+      const created = await service.createAppointment({
+        businessId: "biz-1",
+        employeeId: "emp-1",
+        serviceId: "srv-color",
+        date: futureDate,
+        startTime: "09:00",
+        endTime: "10:00",
+        customerName: "Lucía",
+        customerEmail: "cliente@test.com",
+      });
+      expect(created.agreedPrice).toBe(15000);
+      expect(created.effectivePrice).toBe(15000);
+      expect(created.effectiveDuration).toBe(60);
+      expect(mockPrisma.appointment.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ agreedPrice: 15000 }),
+        }),
+      );
+
+      // 2) Cambiar el EmployeeService del profesional a 90 min / $25.000
+      currentOverride = {
+        ...currentOverride,
+        customDuration: 90,
+        customPrice: 25000,
+      };
+
+      // 3) Consultar agenda -> el turno existente conserva effectivePrice: 15000 y effectiveDuration: 60
+      const agenda = await service.getAppointmentsByBusiness(owner, "biz-1", futureDate);
+      expect(agenda).toHaveLength(1);
+      expect(agenda[0]).toMatchObject({
+        id: "appt-cross-1",
+        effectivePrice: 15000,
+        effectiveDuration: 60,
+      });
+
+      // 4) getManagedAppointmentSlots ofrece slots de 60 min; 90 min da 400; reprogramar con 60 min desde recepción tiene éxito
+      const managedSlots = await service.getManagedAppointmentSlots(
+        { appointmentId: created.id, businessId: "biz-1" },
+        futureDate,
+      );
+      expect(managedSlots).toEqual([
+        { startTime: "09:00", endTime: "10:00" },
+        { startTime: "10:00", endTime: "11:00" },
+        { startTime: "11:00", endTime: "12:00" },
+      ]);
+
+      await expect(
+        service.reschedule(owner, created.id, {
+          date: futureDate,
+          startTime: "10:00",
+          endTime: "11:30",
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.reschedule(owner, created.id, {
+          date: futureDate,
+          startTime: "10:00",
+          endTime: "11:00",
+        }),
+      ).resolves.toMatchObject({
+        date: futureDate,
+        startTime: "10:00",
+        endTime: "11:00",
+      });
+
+      // 5) Cancelar el turno -> acredita $15.000 (precio pactado), NO $25.000
+      await service.cancelAppointment(owner, created.id);
+      expect(mockPrisma.user.update).toHaveBeenCalledWith({
+        where: { id: "user-1" },
+        data: { credits: { increment: 15000 } },
+      });
     });
   });
 });

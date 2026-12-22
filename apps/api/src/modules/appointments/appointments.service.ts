@@ -52,6 +52,15 @@ const localClock = new Intl.DateTimeFormat("sv-SE", {
 export type AppointmentManagementAccess = { appointmentId: string; businessId: string };
 type AppointmentActor = AuthUser | AppointmentManagementAccess | undefined;
 
+function appointmentDuration(
+  appointment: { startTime: string; endTime: string },
+  fallbackDuration: number,
+) {
+  return isTimeRange(appointment)
+    ? timeToMinutes(appointment.endTime) - timeToMinutes(appointment.startTime)
+    : fallbackDuration;
+}
+
 function canManageByLink({
   date,
   startTime,
@@ -292,6 +301,7 @@ export class AppointmentsService {
             customerEmail: dto.customerEmail || "guest@example.com",
             customerPhone: dto.customerPhone || null,
             notes: dto.notes || null,
+            agreedPrice: resolved.price,
             expectedPaymentMethod: dto.expectedPaymentMethod,
             businessId,
             employeeId,
@@ -427,13 +437,14 @@ export class AppointmentsService {
     );
     return appointments.map((appointment) => {
       const override = overrideByPair.get(`${appointment.employeeId}:${appointment.serviceId}`);
-      const slotMinutes = isTimeRange(appointment)
-        ? timeToMinutes(appointment.endTime) - timeToMinutes(appointment.startTime)
-        : null;
       return {
         ...appointment,
-        effectiveDuration: slotMinutes ?? override?.customDuration ?? appointment.service.duration,
-        effectivePrice: override?.customPrice ?? appointment.service.price,
+        effectiveDuration: appointmentDuration(
+          appointment,
+          override?.customDuration ?? appointment.service.duration,
+        ),
+        effectivePrice:
+          appointment.agreedPrice ?? override?.customPrice ?? appointment.service.price,
       };
     });
   }
@@ -508,6 +519,7 @@ export class AppointmentsService {
       serviceId,
     );
     if (!resolved.allowed) return [];
+    const bookedDuration = appointmentDuration(appointment, resolved.duration);
     const availability = await this.loadAvailability(
       this.prisma,
       businessId,
@@ -517,7 +529,7 @@ export class AppointmentsService {
       appointment.id,
     );
     const now = localClock.format(new Date());
-    return calculateAvailableSlots({ ...availability, serviceDuration: resolved.duration }).filter(
+    return calculateAvailableSlots({ ...availability, serviceDuration: bookedDuration }).filter(
       ({ startTime }) => `${date} ${startTime}` > now,
     );
   }
@@ -601,19 +613,22 @@ export class AppointmentsService {
       if (appointment.customerEmail) {
         const customer = await tx.user.findUnique({ where: { email: appointment.customerEmail } });
         if (customer) {
-          const assignment = await tx.employeeService.findUnique({
-            where: {
-              employeeId_serviceId: {
-                employeeId: appointment.employeeId,
-                serviceId: appointment.serviceId,
+          let creditPrice = appointment.agreedPrice;
+          if (creditPrice == null) {
+            const assignment = await tx.employeeService.findUnique({
+              where: {
+                employeeId_serviceId: {
+                  employeeId: appointment.employeeId,
+                  serviceId: appointment.serviceId,
+                },
               },
-            },
-            select: { isActive: true, customPrice: true },
-          });
-          const creditPrice =
-            assignment?.isActive && assignment.customPrice != null
-              ? assignment.customPrice
-              : appointment.service.price;
+              select: { isActive: true, customPrice: true },
+            });
+            creditPrice =
+              assignment?.isActive && assignment.customPrice != null
+                ? assignment.customPrice
+                : appointment.service.price;
+          }
           await tx.user.update({
             where: { id: customer.id },
             data: { credits: { increment: Math.round(creditPrice) } },
@@ -656,7 +671,8 @@ export class AppointmentsService {
       if (!resolved.allowed) {
         throw new BadRequestException("El profesional seleccionado no realiza este servicio.");
       }
-      if (timeToMinutes(slot.endTime) - timeToMinutes(slot.startTime) !== resolved.duration) {
+      const bookedDuration = appointmentDuration(appointment, resolved.duration);
+      if (timeToMinutes(slot.endTime) - timeToMinutes(slot.startTime) !== bookedDuration) {
         throw new BadRequestException("La duración debe coincidir con el servicio.");
       }
       const availability = await this.loadAvailability(

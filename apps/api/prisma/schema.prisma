@@ -223,6 +223,7 @@ model Appointment {
   expectedPaymentMethod String? @map("expected_payment_method")
   actualPaymentMethod String? @map("actual_payment_method")
   completedAt DateTime? @map("completed_at")
+  agreedPrice Float? @map("agreed_price")
   paidAmount         Float?
   tip                Float?
 
