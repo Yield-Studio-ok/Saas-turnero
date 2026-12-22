@@ -2,12 +2,14 @@
 
 Este documento contextualiza rápidamente al Orquestador y a los agentes sobre el estado actual del proyecto.
 
-## Estado Actual (21 de diciembre de 2026)
+## Estado Actual (22 de diciembre de 2026)
 
 - **Sprint 9 (Piloto peluquerías base):** Completado y mergeado (`c781e11`, `TURN-130` a `TURN-138`).
-- **Sprint 10 (Épica `feature/epica-operacion-diaria-salon`):** Completado y mergeado en `develop` (`37029ae`). Incluye `TURN-142`, `TURN-143`, `TURN-144`, `TURN-145`, `TURN-146`, `TURN-147`, `TURN-148`, `TURN-149`, `TURN-150`, `TURN-151`, `TURN-152`, `TURN-153`, `TURN-154`, `TURN-155`.
-- **Épica Piloto peluquerías — Seguimiento (`feature/epica-piloto-peluquerias-seguimiento`):** Completada y mergeada en `develop` (`82b664b`). Incluye `TURN-139`, `TURN-140`, `TURN-141`.
-- **Resumen general y QA:** Ver `docs/qa/jornada-2026-12-21-resumen-general.md` y cada informe individual `docs/qa/turn-XXX.md`.
+- **Sprint 10 (Épica `feature/epica-operacion-diaria-salon`):** Integrado y pusheado en `develop` (`37029ae`). Incluye `TURN-142`–`TURN-155`.
+- **Épica Piloto peluquerías — Seguimiento (`feature/epica-piloto-peluquerias-seguimiento`):** Integrado y pusheado en `develop` (`82b664b`). Incluye `TURN-139`, `TURN-140`, `TURN-141`.
+- **Pasada de integración del coordinador (22/12/2026):** `08ca9f0` (`agreedPrice` + duración reservada al reprogramar), `e26cb35` (aislamiento de vista previa pública con `data-dashboard-theme-isolate`) y `7752681` (fixture `pastDate`/`futureDate` en `rewards.postgres.spec.ts`). Ver `docs/qa/jornada-2026-12-22-pasada-integracion.md`.
+- **Estado honesto en Plane (DoD estricto):** `TURN-139`, `TURN-142` y `TURN-145` permanecen en `In Progress` hasta completar verificación viva (puente WhatsApp real / Postgres aislado / navegador móvil 360px + SlopGuard).
+- **Resumen general y QA:** Ver `docs/qa/jornada-2026-12-22-pasada-integracion.md`, `docs/qa/jornada-2026-12-21-resumen-general.md` y cada informe `docs/qa/turn-XXX.md`.
 - **Política de Git para Épicas y Tickets:**
   1. Por cada épica, crear rama desde `develop` (`feature/epica-...`).
   2. Commitear tras completar cada ticket individual (`feat(TURN-XX): ...`, `fix(TURN-XX): ...`, `test(TURN-XX): ...`, `docs(TURN-XX): ...`).
