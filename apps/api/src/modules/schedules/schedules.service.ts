@@ -20,6 +20,9 @@ export class SchedulesService {
   constructor(private readonly prisma: PrismaService) {}
 
   private async requireScope(user: AuthUser, businessId: string, employeeId?: string) {
+    if (user.role === "employee" && !user.tenantId) {
+      throw new ForbiddenException("You do not have access to manage this schedule");
+    }
     if (!businessId) throw new BadRequestException("businessId is required");
 
     if (user.role === "employee" && user.tenantId === businessId && user.email) {

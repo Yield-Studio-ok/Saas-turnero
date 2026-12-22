@@ -75,4 +75,25 @@ describe("Firebase employee access", () => {
     });
     expect(findMany).not.toHaveBeenCalled();
   });
+
+  it("keeps employee unassigned when the same verified email appears in multiple businesses", async () => {
+    findMany.mockResolvedValue([
+      employee,
+      { id: "employee-2", business: { id: "salon-2", name: "Otro Salón", plan: "PRO" } },
+    ]);
+    verifyIdToken.mockResolvedValue({
+      uid: "firebase-id",
+      email: "staff@ejemplo.com",
+      emailVerified: true,
+      role: "user",
+      tenantId: "salon-id",
+    });
+
+    const resolved = await auth.verifyToken("token");
+    expect(resolved).toMatchObject({
+      role: "employee",
+      tenantId: undefined,
+    });
+    expect(resolved.employeeId).toBeUndefined();
+  });
 });

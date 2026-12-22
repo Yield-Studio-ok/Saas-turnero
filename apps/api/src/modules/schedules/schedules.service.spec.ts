@@ -44,4 +44,52 @@ describe("weekly schedules and salon hours", () => {
       data: [{ ...regular, endTime: "22:00", businessId: "salon", employeeId: "professional" }],
     });
   });
+
+  it("blocks unassigned employees from reading or modifying schedules and blocks", async () => {
+    const unassigned: AuthUser = {
+      uid: "staff-user",
+      email: "staff@example.com",
+      role: "employee",
+    };
+    const db = {
+      employee: { findMany: jest.fn() },
+      schedule: { findMany: jest.fn(), findUnique: jest.fn() },
+      employeeBlock: {
+        findMany: jest.fn(),
+        findUnique: jest.fn().mockResolvedValue({
+          id: "block-1",
+          businessId: "salon",
+          employeeId: "professional",
+        }),
+      },
+      $transaction: jest.fn(),
+    };
+    const service = new SchedulesService(db as unknown as PrismaService);
+
+    await expect(service.findAllByBusiness(unassigned, "salon")).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      service.replace(unassigned, "professional", {
+        businessId: "salon",
+        ranges: [{ dayOfWeek: 1, startTime: "10:00", endTime: "18:00" }],
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      service.createBlock(unassigned, {
+        businessId: "salon",
+        employeeId: "professional",
+        date: "2026-12-22",
+        startTime: "12:00",
+        endTime: "14:00",
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(service.getBlocks(unassigned)).rejects.toThrow(ForbiddenException);
+    await expect(service.getBlocks(unassigned, "professional", "salon")).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(service.deleteBlock(unassigned, "block-1")).rejects.toThrow(ForbiddenException);
+    expect(db.employee.findMany).not.toHaveBeenCalled();
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
 });
