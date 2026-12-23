@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
 
 const DASHBOARD_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_CSS_PATH = path.join(DASHBOARD_DIR, "dashboard-theme.css");
-// shortcut: Playwright is loaded from a local external path to avoid adding it to repo deps; replace with a workspace devDependency if CI needs browser tests.
-const PLAYWRIGHT_PATH = "/home/lean/Escritorio/Proyectos/UI-Bot/node_modules/playwright";
 
 const TAILWIND_STUBS = `
 .bg-white { background-color: #fff; }
@@ -19,16 +17,13 @@ const TAILWIND_STUBS = `
 .border-slate-200 { border-color: #e2e8f0; }
 `;
 
-function loadPlaywright() {
-  try {
-    const require = createRequire(import.meta.url);
-    return require(PLAYWRIGHT_PATH);
-  } catch {
-    return null;
+function resolveChromiumExecutable() {
+  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
+    return existsSync(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH)
+      ? process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+      : null;
   }
-}
 
-function resolveChromiumExecutable(chromium) {
   const defaultPath = chromium.executablePath();
   if (defaultPath && existsSync(defaultPath)) {
     return defaultPath;
@@ -52,17 +47,11 @@ function resolveChromiumExecutable(chromium) {
 }
 
 test("dashboard-theme.css aplica estilos computados oscuros solo dentro de @scope en Chromium", async (t) => {
-  const playwright = loadPlaywright();
-  if (!playwright) {
-    t.skip(`Playwright no disponible en ${PLAYWRIGHT_PATH}`);
-    return;
-  }
-
-  const executablePath = resolveChromiumExecutable(playwright.chromium);
-  if (!executablePath) {
-    t.skip("No se encontró un binario de Chromium en ~/.cache/ms-playwright");
-    return;
-  }
+  const executablePath = resolveChromiumExecutable();
+  assert.ok(
+    executablePath,
+    "No se encontró Chromium para ejecutar el test de navegador. Instalalo con `pnpm --filter @boilerplate/web exec playwright-core install chromium` o configurá PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH.",
+  );
 
   const themeCss = readFileSync(THEME_CSS_PATH, "utf8");
   const html = `<!doctype html>
@@ -82,7 +71,7 @@ test("dashboard-theme.css aplica estilos computados oscuros solo dentro de @scop
   </body>
 </html>`;
 
-  const browser = await playwright.chromium.launch({ executablePath });
+  const browser = await chromium.launch({ executablePath });
   try {
     t.diagnostic(`Chromium version: ${browser.version()}`);
     const page = await browser.newPage();
