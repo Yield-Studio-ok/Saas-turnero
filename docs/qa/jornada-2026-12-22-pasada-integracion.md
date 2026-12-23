@@ -37,7 +37,11 @@
 
 ---
 
-## 3. Migraciones Prisma acumuladas para `prisma migrate deploy`
+## 3. Migraciones Prisma en el repositorio (17 totales · 8 nuevas desde Sprint 9)
+
+> Nota: `prisma:generate` únicamente genera el cliente TypeScript y **no** demuestra que las migraciones sean aplicables; la aplicabilidad sobre PostgreSQL se valida con `prisma migrate deploy` (verificada independientemente 17/17 en Sección 6).
+
+Últimas 8 migraciones incorporadas en esta tanda (sobre las 9 previas, total **17** en `apps/api/prisma/migrations/`):
 
 1. `20261207100000_counter_sale_receipts` (`TURN-147`)
 2. `20261207110000_appointment_payment` (`TURN-148`)
@@ -91,7 +95,7 @@
 ### Qué se corrigió y verificó exactamente (1:1 con lo ejecutado)
 
 1. **P1 — Carrera previa al envío y versionado por generación (`TURN-139`):**
-   - `AppointmentNotificationsService.processNotification()` valida la propiedad del lease (`findFirst({ where: { id: job.id, leaseUntil } })`) antes de llamar al puente externo y abandona el envío si `reschedule()` invalidó el lease. Si el cierre `delivered` devuelve `count === 0`, registra `logger.warn` (ventana residual documentada en 1 línea).
+   - `AppointmentNotificationsService.deliverPending()` valida la propiedad del lease (`findFirst({ where: { id: job.id, leaseUntil } })`) antes de llamar al puente externo y abandona el envío si `reschedule()` invalidó el lease. Si el cierre `delivered` devuelve `count === 0`, registra `logger.warn` (ventana residual documentada en 1 línea).
    - Nueva columna `generation Int @default(0)` en `AppointmentNotification` (migración `20261223100000_notification_generation`). `AppointmentsService.reschedule()` omite el reinicio cuando `(date, startTime, endTime)` no cambia e incrementa `generation` cuando sí cambia. Los recordatorios emiten `Idempotency-Key: ${job.id}:g${notification.generation}`.
    - **Ejecutado en `appointment-notifications.service.spec.ts` bajo un único reloj controlado (`jest.useFakeTimers().setSystemTime`):**
      - Carrera previa al envío (`claim` → `reschedule()` → `findFirst`): 0 envíos con lease perdido y entrega posterior del nuevo horario con `:g1`.
@@ -106,14 +110,42 @@
 
 ### Evidencia ejecutada sobre `develop` unificado (`bc9d40d`)
 
-- `pnpm --filter @boilerplate/api prisma:generate`: **OK** (8 migraciones acumuladas).
+- `pnpm --filter @boilerplate/api prisma:generate`: **OK** (generación de cliente TypeScript; no valida aplicabilidad SQL).
 - `pnpm --filter @boilerplate/api test`: **16/16 suites unitarias PASS (137/137 tests; 2 suites Postgres / 4 tests skipped sin DB local)**.
-- `node --test apps/web/lib/agenda-day.test.mjs apps/web/app/dashboard/dashboard-theme.test.mjs apps/web/app/dashboard/dashboard-theme.browser.test.mjs`: **8/8 PASS** (incluyendo Chromium `156.0.8078.4`).
+- `node --test apps/web/lib/agenda-day.test.mjs apps/web/app/dashboard/dashboard-theme.test.mjs apps/web/app/dashboard/dashboard-theme.browser.test.mjs`: **8/8 PASS** (incluyendo Chromium `156.0.8078.4` en documento aislado).
 - `pnpm typecheck` (`@boilerplate/api` + `@boilerplate/web`): **0 errores**.
 - `tsc --noEmit` estricto (`--strictPropertyInitialization false`) sobre `appointment-management.postgres.spec.ts` y `rewards.postgres.spec.ts`: **0 errores**.
 - `pnpm --filter @boilerplate/api build` (`nest build`): **OK**.
 - `pnpm --filter @boilerplate/web build` (`next build --webpack`): **OK** (23/23 páginas estáticas, 0 errores).
-- **Pendientes en entorno vivo (tickets en `In Progress` en Plane):**
-  1. `TURN-139`: corrida en vivo de `appointment-management.postgres.spec.ts` (y `rewards.postgres.spec.ts`) contra PostgreSQL migrado con las 8 migraciones + prueba de entrega contra proveedor real de WhatsApp.
-  2. `TURN-142`: corrida en vivo de `slopguard audit` con capturas antes/después en móvil y escritorio.
-  3. `TURN-145`: smoke test visual interactivo de la app Next.js completa a 360px/390px en navegador móvil.
+
+---
+
+## 6. Refinamientos finales P2/P3 y validación independiente PostgreSQL · 23 de diciembre de 2026 (Ronda 3)
+
+### Validación independiente ejecutada sobre `develop` (`aab6f62`)
+
+- **Migraciones desde PostgreSQL vacío (`prisma migrate deploy`):** **17/17 PASS**.
+- **Integración PostgreSQL (`appointment-management.postgres.spec.ts` + `rewards.postgres.spec.ts`):** **4/4 PASS**.
+- **Unitarias API:** **137/137 PASS** · **Agenda/CSS/Chromium aislado:** **8/8 PASS** · **Typecheck API/Web:** **0 errores**.
+
+### Refinamientos incorporados en Ronda 3
+
+1. **P2 — Test de regresión de pérdida de lease verificado por mutación (`TURN-139`):**
+   - El test en `appointment-notifications.service.spec.ts` ahora adelanta el turno en el mismo día (`12:00 → 11:00`), donde `reminderAt <= jobNow`, evitando que la guarda de postergación oculte una ausencia de validación de `leaseUntil`.
+   - Verificado por mutación temporal: con `findFirst({ where: { id: job.id } })` **falla** (`Expected 0 calls, Received 1`); con `where: { id: job.id, leaseUntil }` **pasa**.
+2. **P2 — Reloj por trabajo en lotes lentos dentro de `deliverPending()` (`TURN-139`):**
+   - `deliverPending()` evalúa `jobNow = new Date()` por cada trabajo del lote (y `settledAt = new Date()` al cerrar/reintentar) en lugar del `now` inicial del lote.
+   - Nueva prueba simulando un puente lento (+6 s en el trabajo 1): el trabajo 2 (cuyo turno ya empezó) se marca `skipped` sin invocar `fetch`. También verificado por mutación temporal (`jobNow = now` hace que el test falle con 2 llamadas a `fetch`).
+3. **P2 — Transición de claves de idempotencia (`TURN-139`):**
+   - Documentada en `docs/qa/turn-139.md` la condición de despliegue con cola `AppointmentNotification` vacía antes de aplicar `20261223100000_notification_generation` (al no existir tráfico real en producción).
+4. **P2 — Portabilidad y fallo explícito en prueba de navegador (`TURN-154`):**
+   - Eliminada la ruta absoluta a `UI-Bot`; `playwright-core` declarado como `devDependency` directa en `apps/web/package.json`.
+   - Si falta Chromium al ejecutar `dashboard-theme.browser.test.mjs`, la prueba **falla explícitamente** (`AssertionError`) en lugar de omitirse silenciosamente. Verificado tanto en verde (Chromium `156.0.8078.4`) como en rojo (`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/nonexistent`).
+5. **P3 — Metodología en `orquestador.md` y cierre de documentación:**
+   - Corregido el recuento total de migraciones (**17 totales**, 8 desde Sprint 9) y la referencia al método real `deliverPending()`.
+   - Incorporadas en `orquestador.md` las reglas de prueba de mutación obligatoria, precisión 1:1 en documentación y fallo explícito sin rutas personales.
+
+### Pendientes reales en entorno vivo (pasan a la siguiente fase de auditoría funcional)
+
+1. `TURN-139`: entrega contra proveedor real de WhatsApp (`WHATSAPP_DELIVERY_URL` / `WHATSAPP_DELIVERY_TOKEN`) + implementación en próximo ticket de la política funcional aprobada de reprogramación/cancelación.
+2. `TURN-142` y `TURN-145`: auditoría funcional E2E por roles (Cliente, Dueño/Recepción, Empleado, Superadmin) en navegador móvil (360/390px) y escritorio sobre la app Next.js completa + `slopguard audit`.

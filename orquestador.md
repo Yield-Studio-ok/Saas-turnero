@@ -42,7 +42,13 @@ Antes de cerrar una tanda, sprint o épica (y **antes de marcar tickets como `Do
 3. **Separar siempre estado y evidencia en reportes y tickets:**
    - **Implementado localmente:** cambios y commits en rama local.
    - **Integrado y pusheado:** mergeado en `develop` y subido al remoto.
-   - **Verificado:** qué se probó automáticamente (unit/integration/typecheck/build) y en qué entorno, separado explícitamente de lo que sigue pendiente de verificación en vivo.
+   - **Verificado:** qué se probó automáticamente — diferenciando siempre **unitario**, **integración (DB real)**, **navegador aislado** y **E2E de la aplicación real** — separado explícitamente de lo que sigue pendiente de verificación en vivo.
+4. **Prueba de mutación obligatoria en bugfixes:**
+   - Toda prueba de regresión debe demostrar que **falla** cuando se revierte o anula la corrección y **pasa** con la corrección aplicada (sin que otra guarda secundaria oculte el defecto).
+5. **Precisión 1:1 en documentación técnica y QA:**
+   - Verificar nombres reales de métodos, recuentos exactos de migraciones y comandos contra el código antes de escribir reportes; nunca presentar `prisma:generate` como prueba de que las migraciones aplican sobre PostgreSQL ni atribuir a un test cobertura que no ejecutó.
+6. **Portabilidad y fallos explícitos en pruebas de entorno:**
+   - Nunca introducir rutas absolutas personales ni dependencias implícitas entre repositorios locales; cuando se ejecuta explícitamente una suite de navegador o entorno y falta su infraestructura, debe **fallar** con un mensaje claro en lugar de omitirse silenciosamente.
 
 ## 🔀 Enrutamiento por dificultad (Gemini Neon, Carbon & Helium · BenchLM.ai)
 
