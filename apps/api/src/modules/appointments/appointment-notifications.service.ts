@@ -81,22 +81,23 @@ export class AppointmentNotificationsService implements OnModuleInit, OnModuleDe
             },
           });
           if (!notification) continue;
+          const jobNow = new Date();
           const { appointment } = notification;
           const start = appointmentStart(appointment.date, appointment.startTime);
           const phone = normalizeWhatsAppPhone(appointment.customerPhone);
           if (
             !phone ||
-            start <= now ||
+            start <= jobNow ||
             !["confirmed", "confirmado"].includes(appointment.status.toLowerCase())
           ) {
             await this.db.appointmentNotification.updateMany({
               where,
-              data: { processedAt: now, deliveryStatus: "skipped", leaseUntil: null },
+              data: { processedAt: jobNow, deliveryStatus: "skipped", leaseUntil: null },
             });
             continue;
           }
           const reminderAt = new Date(start.getTime() - reminderLeadMs);
-          if (job.kind === "reminder" && reminderAt > now) {
+          if (job.kind === "reminder" && reminderAt > jobNow) {
             await this.db.appointmentNotification.updateMany({
               where,
               data: { dueAt: reminderAt, leaseUntil: null, attempts: { decrement: 1 } },
@@ -131,9 +132,10 @@ export class AppointmentNotificationsService implements OnModuleInit, OnModuleDe
             signal: AbortSignal.timeout(8_000),
           });
           if (!response.ok) throw new Error("WhatsApp bridge rejected the request");
+          const settledAt = new Date();
           const delivered = await this.db.appointmentNotification.updateMany({
             where,
-            data: { processedAt: now, deliveryStatus: "delivered", leaseUntil: null },
+            data: { processedAt: settledAt, deliveryStatus: "delivered", leaseUntil: null },
           });
           if (!delivered.count) {
             this.logger.warn(
@@ -141,12 +143,13 @@ export class AppointmentNotificationsService implements OnModuleInit, OnModuleDe
             );
           }
         } catch {
+          const settledAt = new Date();
           const failed = job.attempts + 1 >= maxAttempts;
-          const retryAt = new Date(now.getTime() + 60_000 * 2 ** job.attempts);
+          const retryAt = new Date(settledAt.getTime() + 60_000 * 2 ** job.attempts);
           await this.db.appointmentNotification.updateMany({
             where,
             data: failed
-              ? { processedAt: now, deliveryStatus: "failed", leaseUntil: null }
+              ? { processedAt: settledAt, deliveryStatus: "failed", leaseUntil: null }
               : { dueAt: retryAt, leaseUntil: null },
           });
         }

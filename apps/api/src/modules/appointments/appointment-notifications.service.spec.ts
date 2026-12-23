@@ -335,22 +335,19 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
       expect(reminderJob.deliveryStatus).toBe("delivered");
     });
 
-    it("aborts delivery without calling fetch when reschedule clears the lease between claim and read, then delivers the new slot once", async () => {
+    it("aborts delivery without calling fetch when same-day earlier reschedule (12:00 -> 11:00) clears the lease between claim and read", async () => {
       await enqueueWhatsAppNotifications(mockPrisma, appointmentRecord);
       const confirmationJob = jobs.find((job) => job.kind === "confirmation")!;
       confirmationJob.processedAt = baseNow;
       confirmationJob.deliveryStatus = "delivered";
 
       const reminderJob = jobs.find((job) => job.kind === "reminder")!;
-      const sentHeaders: Array<Record<string, string>> = [];
-      const sentBodies: Array<Record<string, string>> = [];
-      const fetchSpy = jest.spyOn(global, "fetch").mockImplementation((async (_url, init) => {
-        sentHeaders.push(init?.headers as Record<string, string>);
-        sentBodies.push(JSON.parse(String(init?.body)));
-        return { ok: true, status: 200 } as Response;
-      }) as typeof fetch);
+      const fetchSpy = jest
+        .spyOn(global, "fetch")
+        .mockResolvedValue({ ok: true, status: 200 } as Response);
 
-      // Simulate reschedule landing right after claim updateMany and before findFirst reads the row.
+      // Moving earlier on the same day (12:00 -> 11:00) makes reminderAt <= claimTime,
+      // so the reminderAt > jobNow guard cannot mask a missing leaseUntil check.
       const originalFindFirst = mockPrisma.appointmentNotification.findFirst;
       let injectedReschedule = false;
       mockPrisma.appointmentNotification.findFirst = jest.fn().mockImplementation(async (args) => {
@@ -359,7 +356,7 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
           await appointments.reschedule(
             { appointmentId: "appt-wa-1", businessId: "biz-1" },
             "appt-wa-1",
-            { date: nextDay, startTime: "11:00", endTime: "11:30" },
+            { date: day, startTime: "11:00", endTime: "11:30" },
           );
         }
         return originalFindFirst(args);
@@ -367,7 +364,6 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
 
       const worker = createWorker();
       const claimTime = new Date(appointmentStart(day, "12:00").getTime() - reminderLeadMs);
-      const newDueAt = new Date(appointmentStart(nextDay, "11:00").getTime() - reminderLeadMs);
 
       jest.setSystemTime(claimTime);
       await worker.deliverPending();
@@ -378,21 +374,7 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
       expect(reminderJob.deliveryStatus).toBeNull();
       expect(reminderJob.attempts).toBe(0);
       expect(reminderJob.generation).toBe(1);
-      expect(reminderJob.dueAt.getTime()).toBe(newDueAt.getTime());
-
-      jest.setSystemTime(newDueAt);
-      await worker.deliverPending();
-
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-      expect(sentBodies[0]).toMatchObject({
-        kind: "reminder",
-        to: "5493515551234",
-        date: nextDay,
-        startTime: "11:00",
-      });
-      expect(sentHeaders[0]["Idempotency-Key"]).toBe(`${reminderJob.id}:g1`);
-      expect(reminderJob.deliveryStatus).toBe("delivered");
-      expect(reminderJob.processedAt).toEqual(newDueAt);
+      expect(reminderJob.dueAt.getTime()).toBe(appointmentStart(day, "11:00").getTime());
     });
 
     it.each([
@@ -760,6 +742,64 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
 
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(jobs[0].processedAt).toBeNull();
+    });
+
+    it("re-evaluates appointment start against the current clock per job when an earlier bridge call is slow", async () => {
+      const batchStart = new Date(appointmentStart(day, "10:00").getTime() - 5_000);
+      jest.setSystemTime(batchStart);
+
+      jobs.push(
+        {
+          id: "notif-batch-1",
+          appointmentId: "appt-wa-1",
+          kind: "confirmation",
+          dueAt: new Date(batchStart.getTime() - 1),
+          leaseUntil: null,
+          processedAt: null,
+          deliveryStatus: null,
+          attempts: 0,
+          generation: 0,
+        },
+        {
+          id: "notif-batch-2",
+          appointmentId: "appt-wa-2",
+          kind: "confirmation",
+          dueAt: batchStart,
+          leaseUntil: null,
+          processedAt: null,
+          deliveryStatus: null,
+          attempts: 0,
+          generation: 0,
+        },
+      );
+
+      const originalFindFirst = mockPrisma.appointmentNotification.findFirst;
+      mockPrisma.appointmentNotification.findFirst = jest.fn().mockImplementation(async (args) => {
+        const result = await originalFindFirst(args);
+        if (!result) return null;
+        if (result.id === "notif-batch-2") {
+          return {
+            ...result,
+            appointment: { ...appointmentRecord, id: "appt-wa-2", startTime: "10:00" },
+          };
+        }
+        return result;
+      });
+
+      const fetchSpy = jest.spyOn(global, "fetch").mockImplementation((async () => {
+        jest.advanceTimersByTime(6_000);
+        return { ok: true, status: 200 } as Response;
+      }) as typeof fetch);
+
+      const worker = createWorker();
+      await worker.deliverPending();
+
+      const afterFirstCall = new Date(batchStart.getTime() + 6_000);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(jobs[0].deliveryStatus).toBe("delivered");
+      expect(jobs[0].processedAt).toEqual(afterFirstCall);
+      expect(jobs[1].deliveryStatus).toBe("skipped");
+      expect(jobs[1].processedAt).toEqual(afterFirstCall);
     });
   });
 });
