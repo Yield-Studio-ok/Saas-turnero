@@ -46,3 +46,35 @@
 5. `20261208150000_client_work_notes` (`TURN-140`)
 6. `20261209100000_employee_services` (`TURN-140`)
 7. `20261222100000_appointment_agreed_price` (`TURN-140` / integración)
+
+---
+
+## 4. Refinamientos de la revisión senior · 23 de diciembre de 2026
+
+> **Commits integrados en `develop`:**
+>
+> - `cf50b5b` — `fix(TURN-139): cerrar carrera en tránsito de WhatsApp, probar reprogramación por enlace y fechas dinámicas`
+> - `43b1a5c` — `refactor(TURN-154): usar @scope para aislar la vista previa sin inflar especificidad`
+
+### Qué se corrigió y verificó exactamente (1:1 con lo ejecutado)
+
+1. **Carrera en tránsito de WhatsApp (`TURN-139`):**
+   - `AppointmentsService.reschedule()` ahora limpia `leaseUntil: null`, `processedAt: null`, `deliveryStatus: null` y `attempts: 0` junto al nuevo `dueAt`, invalidando cualquier lease en tránsito (`where: { id: job.id, leaseUntil }` en `AppointmentNotificationsService` pasa a afectar 0 filas).
+   - `AppointmentNotificationsService` emite `Idempotency-Key` por horario para recordatorios (`${job.id}:${appointment.date}T${appointment.startTime}`) y mantiene `job.id` para confirmaciones.
+   - **Ejecutado en unit tests (`appointment-notifications.service.spec.ts`):** 3 pruebas nuevas con `fetch` retenido mediante Promise diferida mientras corre `reschedule()` — cubriendo resolución `200 OK`, `503` con reintento (`priorAttempts = 0`) y `503` terminal (`priorAttempts = 5`) — comprobando que el recordatorio del nuevo horario permanece pendiente y se entrega luego con el horario actualizado y una `Idempotency-Key` nueva.
+2. **Mutación real de reprogramación por enlace público (`TURN-139` × `TURN-140`):**
+   - **Ejecutado en unit tests (`appointments.service.spec.ts`):** tras cambiar `EmployeeService` de 60 min/$15.000 a 90 min/$25.000, el test ahora ejecuta `service.reschedule(...)` tanto como `owner` como con el actor del enlace firmado `{ appointmentId, businessId }`, comprobando rechazo `400` con 90 min y reprogramación exitosa con 60 min conservando `agreedPrice: 15000`.
+3. **Aislamiento de Vista Previa sin inflación de especificidad (`TURN-152` × `TURN-154`):**
+   - `apps/web/app/dashboard/dashboard-theme.css` reemplazó las exclusiones `:not(...)` repetidas por un bloque único `@scope ([data-dashboard-theme="dark"]) to ([data-dashboard-theme-isolate])` dentro de `@media screen` (con `:where(:not(:scope))` en el selector de superficies para conservar `--dashboard-canvas` en el contenedor raíz de `layout.tsx`).
+   - **Ejecutado en pruebas automatizadas (`dashboard-theme.test.mjs`, 3/3 PASS):** valida atributo `data-dashboard-theme-isolate="true"` y `colorScheme` en `perfil/page.tsx`, estructura `@scope` sin reglas descendientes fugadas ni `:not(...)` repetidos, y compilación estricta con LightningCSS (`errorRecovery: false`).
+   - **Sigue pendiente en entorno vivo:** inspección visual en navegador real de un dashboard en modo oscuro renderizando una vista previa de reserva en tema claro.
+4. **Fixture dinámico en `rewards.postgres.spec.ts`:**
+   - Reemplazadas las fechas fijas `"2026-01-05"` / `"2027-01-04"` por `mondayOffset(-2)` y `mondayOffset(2)` relativos a `new Date()` en UTC, con asserts `bookingDayOfWeek === 1`.
+   - **Ejecutado en local:** compilación estricta `tsc --noEmit` (0 errores). La ejecución en vivo contra PostgreSQL queda pendiente de corrida con `REWARDS_TEST_DATABASE_URL` y `APPOINTMENT_TEST_DATABASE_URL` en esta máquina.
+
+### Resumen de verificación en `develop` (`43b1a5c`)
+
+- `pnpm --filter @boilerplate/api test`: **16/16 suites unitarias PASS (132/132 tests; 2 suites Postgres skipped sin DB local)**.
+- `node --test apps/web/lib/agenda-day.test.mjs apps/web/app/dashboard/dashboard-theme.test.mjs`: **7/7 PASS**.
+- `pnpm typecheck` (`api` + `web`) y `pnpm --filter @boilerplate/api build`: **0 errores**.
+- **Pendientes en vivo (sin cambios en Plane — siguen en `In Progress`):** `TURN-139` (proveedor real de WhatsApp + corrida Postgres con el nuevo `Idempotency-Key`), `TURN-142` (`slopguard audit` en navegador móvil/escritorio) y `TURN-145` (verificación visual en navegador móvil 360/390px y contraste renderizado de preview clara dentro de dashboard oscuro).
