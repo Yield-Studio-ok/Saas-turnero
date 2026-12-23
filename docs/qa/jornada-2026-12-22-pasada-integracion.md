@@ -46,22 +46,22 @@
 5. `20261208150000_client_work_notes` (`TURN-140`)
 6. `20261209100000_employee_services` (`TURN-140`)
 7. `20261222100000_appointment_agreed_price` (`TURN-140` / integración)
+8. `20261223100000_notification_generation` (`TURN-139` — columna `generation` en `AppointmentNotification`)
 
 ---
 
-## 4. Refinamientos de la revisión senior · 23 de diciembre de 2026
+## 4. Refinamientos de la revisión senior · 23 de diciembre de 2026 (Ronda 1)
 
 > **Commits integrados en `develop`:**
 >
 > - `cf50b5b` — `fix(TURN-139): cerrar carrera en tránsito de WhatsApp, probar reprogramación por enlace y fechas dinámicas`
 > - `43b1a5c` — `refactor(TURN-154): usar @scope para aislar la vista previa sin inflar especificidad`
 
-### Qué se corrigió y verificó exactamente (1:1 con lo ejecutado)
+### Qué se corrigió y verificó exactamente (1:1 con lo ejecutado en Ronda 1)
 
 1. **Carrera en tránsito de WhatsApp (`TURN-139`):**
-   - `AppointmentsService.reschedule()` ahora limpia `leaseUntil: null`, `processedAt: null`, `deliveryStatus: null` y `attempts: 0` junto al nuevo `dueAt`, invalidando cualquier lease en tránsito (`where: { id: job.id, leaseUntil }` en `AppointmentNotificationsService` pasa a afectar 0 filas).
-   - `AppointmentNotificationsService` emite `Idempotency-Key` por horario para recordatorios (`${job.id}:${appointment.date}T${appointment.startTime}`) y mantiene `job.id` para confirmaciones.
-   - **Ejecutado en unit tests (`appointment-notifications.service.spec.ts`):** 3 pruebas nuevas con `fetch` retenido mediante Promise diferida mientras corre `reschedule()` — cubriendo resolución `200 OK`, `503` con reintento (`priorAttempts = 0`) y `503` terminal (`priorAttempts = 5`) — comprobando que el recordatorio del nuevo horario permanece pendiente y se entrega luego con el horario actualizado y una `Idempotency-Key` nueva.
+   - `AppointmentsService.reschedule()` limpia `leaseUntil: null`, `processedAt: null`, `deliveryStatus: null` y `attempts: 0` junto al nuevo `dueAt`, invalidando cualquier lease en tránsito (`where: { id: job.id, leaseUntil }` en `AppointmentNotificationsService` pasa a afectar 0 filas).
+   - **Nota de precisión sobre lo ejecutado en `cf50b5b`:** en esa ronda, las 3 pruebas de carrera (`200 OK`, `503` reintentable y `503` terminal) comprobaron la conservación del estado pendiente en los tres casos, pero solo el escenario `200 OK` ejecutó además la segunda entrega con nueva clave; los dos `503` terminaban comprobando el estado pendiente. Esto quedó corregido y parametrizado en Ronda 2 (`de76ed5`, Sección 5).
 2. **Mutación real de reprogramación por enlace público (`TURN-139` × `TURN-140`):**
    - **Ejecutado en unit tests (`appointments.service.spec.ts`):** tras cambiar `EmployeeService` de 60 min/$15.000 a 90 min/$25.000, el test ahora ejecuta `service.reschedule(...)` tanto como `owner` como con el actor del enlace firmado `{ appointmentId, businessId }`, comprobando rechazo `400` con 90 min y reprogramación exitosa con 60 min conservando `agreedPrice: 15000`.
 3. **Aislamiento de Vista Previa sin inflación de especificidad (`TURN-152` × `TURN-154`):**
@@ -78,3 +78,42 @@
 - `node --test apps/web/lib/agenda-day.test.mjs apps/web/app/dashboard/dashboard-theme.test.mjs`: **7/7 PASS**.
 - `pnpm typecheck` (`api` + `web`) y `pnpm --filter @boilerplate/api build`: **0 errores**.
 - **Pendientes en vivo (sin cambios en Plane — siguen en `In Progress`):** `TURN-139` (proveedor real de WhatsApp + corrida Postgres con el nuevo `Idempotency-Key`), `TURN-142` (`slopguard audit` en navegador móvil/escritorio) y `TURN-145` (verificación visual en navegador móvil 360/390px y contraste renderizado de preview clara dentro de dashboard oscuro).
+
+---
+
+## 5. Cierre de hallazgos P1/P2 de la revisión senior · 23 de diciembre de 2026 (Ronda 2)
+
+> **Commits integrados en `develop`:**
+>
+> - `de76ed5` — `fix(TURN-139): validar lease antes de enviar y versionar recordatorios por generación`
+> - `bc9d40d` — `test(TURN-154): detectar fugas fuera de @scope y verificar estilos computados en Chromium`
+
+### Qué se corrigió y verificó exactamente (1:1 con lo ejecutado)
+
+1. **P1 — Carrera previa al envío y versionado por generación (`TURN-139`):**
+   - `AppointmentNotificationsService.processNotification()` valida la propiedad del lease (`findFirst({ where: { id: job.id, leaseUntil } })`) antes de llamar al puente externo y abandona el envío si `reschedule()` invalidó el lease. Si el cierre `delivered` devuelve `count === 0`, registra `logger.warn` (ventana residual documentada en 1 línea).
+   - Nueva columna `generation Int @default(0)` en `AppointmentNotification` (migración `20261223100000_notification_generation`). `AppointmentsService.reschedule()` omite el reinicio cuando `(date, startTime, endTime)` no cambia e incrementa `generation` cuando sí cambia. Los recordatorios emiten `Idempotency-Key: ${job.id}:g${notification.generation}`.
+   - **Ejecutado en `appointment-notifications.service.spec.ts` bajo un único reloj controlado (`jest.useFakeTimers().setSystemTime`):**
+     - Carrera previa al envío (`claim` → `reschedule()` → `findFirst`): 0 envíos con lease perdido y entrega posterior del nuevo horario con `:g1`.
+     - Carrera en tránsito parametrizada con `it.each` para `200 OK`, `503` reintentable y `503` terminal: **los 3 escenarios** comprueban la conservación del estado pendiente **y** ejecutan la segunda entrega validando contenido, horario actualizado, nueva clave `:g1` y estado final `delivered`.
+     - Versionado por generación: `A → B → C` (3 entregas `:g0`, `:g1`, `:g2`) y `A → B → A` (clave nueva `:g2` sin colisión con `:g0`).
+     - Guardado del mismo horario (no-op sin incrementar `generation`) y escenario `< 24 h` post-entrega documentando el comportamiento actual (`skipped` al llegar `start <= now`).
+   - **Propuesta de política de reprogramación (pendiente de aprobación antes de ampliar funcionalidad, detalle en `docs/qa/turn-139.md`):** crear tipo dedicado `reschedule` inmediato (`dueAt = now`, `Idempotency-Key: ${appointmentId}:reschedule:g${generation}`) para turnos con `whatsappOptIn` al cambiar horario, manteniendo `reminder` a 24 h solo si faltan `>= 24 h` y omitiéndolo si faltan `< 24 h`.
+2. **P2 — Endurecimiento de pruebas CSS `@scope`, `lightningcss` y estilos computados en Chromium (`TURN-152` × `TURN-154`):**
+   - `lightningcss` (`1.32.0`) declarado como `devDependency` directa en `apps/web/package.json` (`pnpm-lock.yaml` actualizado).
+   - `apps/web/app/dashboard/dashboard-theme.test.mjs` recorre el AST real de `lightningcss` exigiendo que toda regla de estilo viva dentro de `@media screen { @scope ([data-dashboard-theme="dark"]) to ([data-dashboard-theme-isolate]) { ... } }` e incluye 2 casos negativos (regla `.bg-white` en raíz y regla fuera de `@scope` dentro de `@media screen`).
+   - `apps/web/app/dashboard/dashboard-theme.browser.test.mjs` ejecuta Chromium `156.0.8078.4` (`getComputedStyle`) sobre un documento HTML aislado con utilidades Tailwind mínimas simuladas y el archivo real `apps/web/app/dashboard/dashboard-theme.css`, comprobando que `#dash` renderiza fondo/texto oscuros mientras `#preview` (`data-dashboard-theme-isolate="true"`) y `#outside` conservan fondo blanco y texto oscuro. **Alcance exacto:** verifica el motor CSS `@scope` real en Chromium; **no** reemplaza la inspección visual interactiva de la app Next.js completa en móvil (`TURN-145` / `TURN-142`).
+
+### Evidencia ejecutada sobre `develop` unificado (`bc9d40d`)
+
+- `pnpm --filter @boilerplate/api prisma:generate`: **OK** (8 migraciones acumuladas).
+- `pnpm --filter @boilerplate/api test`: **16/16 suites unitarias PASS (137/137 tests; 2 suites Postgres / 4 tests skipped sin DB local)**.
+- `node --test apps/web/lib/agenda-day.test.mjs apps/web/app/dashboard/dashboard-theme.test.mjs apps/web/app/dashboard/dashboard-theme.browser.test.mjs`: **8/8 PASS** (incluyendo Chromium `156.0.8078.4`).
+- `pnpm typecheck` (`@boilerplate/api` + `@boilerplate/web`): **0 errores**.
+- `tsc --noEmit` estricto (`--strictPropertyInitialization false`) sobre `appointment-management.postgres.spec.ts` y `rewards.postgres.spec.ts`: **0 errores**.
+- `pnpm --filter @boilerplate/api build` (`nest build`): **OK**.
+- `pnpm --filter @boilerplate/web build` (`next build --webpack`): **OK** (23/23 páginas estáticas, 0 errores).
+- **Pendientes en entorno vivo (tickets en `In Progress` en Plane):**
+  1. `TURN-139`: corrida en vivo de `appointment-management.postgres.spec.ts` (y `rewards.postgres.spec.ts`) contra PostgreSQL migrado con las 8 migraciones + prueba de entrega contra proveedor real de WhatsApp.
+  2. `TURN-142`: corrida en vivo de `slopguard audit` con capturas antes/después en móvil y escritorio.
+  3. `TURN-145`: smoke test visual interactivo de la app Next.js completa a 360px/390px en navegador móvil.
