@@ -689,16 +689,23 @@ export class AppointmentsService {
         where: { id },
         data: { date: slot.date, startTime: slot.startTime, endTime: slot.endTime },
       });
-      await tx.appointmentNotification.updateMany({
-        where: { appointmentId: id, kind: "reminder" },
-        data: {
-          dueAt: reminderDueAt(appointmentStart(slot.date, slot.startTime)),
-          leaseUntil: null,
-          processedAt: null,
-          deliveryStatus: null,
-          attempts: 0,
-        },
-      });
+      if (
+        slot.date !== appointment.date ||
+        slot.startTime !== appointment.startTime ||
+        slot.endTime !== appointment.endTime
+      ) {
+        await tx.appointmentNotification.updateMany({
+          where: { appointmentId: id, kind: "reminder" },
+          data: {
+            dueAt: reminderDueAt(appointmentStart(slot.date, slot.startTime)),
+            leaseUntil: null,
+            processedAt: null,
+            deliveryStatus: null,
+            attempts: 0,
+            generation: { increment: 1 },
+          },
+        });
+      }
       return updated;
     });
   }

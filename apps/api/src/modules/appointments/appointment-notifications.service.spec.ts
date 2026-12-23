@@ -1,4 +1,4 @@
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { bookingDayOfWeek } from "../../utils/availability.engine";
 import { AppointmentManagementService } from "./appointment-management.service";
@@ -21,6 +21,7 @@ type NotificationJob = {
   processedAt: Date | null;
   deliveryStatus: string | null;
   attempts: number;
+  generation: number;
 };
 
 type AppointmentRecord = {
@@ -36,8 +37,9 @@ type AppointmentRecord = {
   service: { name: string };
 };
 
-const futureDate = (daysAhead = 7) =>
-  new Date(Date.now() + daysAhead * 86_400_000).toISOString().slice(0, 10);
+const baseNow = new Date("2026-12-21T10:00:00-03:00");
+const day = "2026-12-28";
+const nextDay = "2026-12-29";
 
 function matchesAvailable(job: NotificationJob, where: any) {
   if (where.id && job.id !== where.id) return false;
@@ -62,7 +64,6 @@ function matchesAvailable(job: NotificationJob, where: any) {
 }
 
 describe("AppointmentNotificationsService & queue (unit)", () => {
-  let day: string;
   let jobs: NotificationJob[];
   let appointmentRecord: AppointmentRecord;
   let mockPrisma: any;
@@ -80,7 +81,8 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
   };
 
   beforeEach(() => {
-    day = futureDate(7);
+    jest.useFakeTimers();
+    jest.setSystemTime(baseNow);
     jobs = [];
     appointmentRecord = {
       id: "appt-wa-1",
@@ -95,6 +97,8 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
       service: { name: "Corte" },
     };
 
+    const allowedDays = new Set([bookingDayOfWeek(day), bookingDayOfWeek(nextDay)]);
+
     mockPrisma = {
       business: {
         findUnique: jest.fn().mockResolvedValue({ id: "biz-1" }),
@@ -108,7 +112,7 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
       },
       schedule: {
         findMany: jest.fn().mockImplementation(({ where }) => {
-          if (where.dayOfWeek === bookingDayOfWeek(day)) {
+          if (allowedDays.has(where.dayOfWeek)) {
             return Promise.resolve([{ startTime: "09:00", endTime: "18:00" }]);
           }
           return Promise.resolve([]);
@@ -152,6 +156,7 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
                 processedAt: null,
                 deliveryStatus: null,
                 attempts: 0,
+                generation: 0,
               });
               count += 1;
             }
@@ -166,9 +171,9 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
               .map((job) => ({ ...job })),
           ),
         ),
-        findUniqueOrThrow: jest.fn().mockImplementation(({ where }) => {
-          const job = jobs.find((item) => item.id === where.id);
-          if (!job) throw new Error("Notification not found");
+        findFirst: jest.fn().mockImplementation(({ where }) => {
+          const job = jobs.find((item) => matchesAvailable(item, where));
+          if (!job) return Promise.resolve(null);
           return Promise.resolve({ ...job, appointment: { ...appointmentRecord } });
         }),
         updateMany: jest.fn().mockImplementation(({ where, data }) => {
@@ -182,6 +187,8 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
             if (typeof data.attempts === "number") job.attempts = data.attempts;
             if (data.attempts?.increment) job.attempts += data.attempts.increment;
             if (data.attempts?.decrement) job.attempts -= data.attempts.decrement;
+            if (typeof data.generation === "number") job.generation = data.generation;
+            if (data.generation?.increment) job.generation += data.generation.increment;
             count += 1;
           }
           return Promise.resolve({ count });
@@ -199,6 +206,7 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
   });
 
   afterEach(() => {
+    jest.useRealTimers();
     jest.restoreAllMocks();
   });
 
@@ -249,9 +257,8 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
     });
 
     it("keeps a short-notice reminder at appointment start so it can adjust if rescheduled later", () => {
-      const now = new Date("2026-12-21T10:00:00-03:00");
       const shortNoticeStart = new Date("2026-12-21T16:00:00-03:00");
-      expect(reminderDueAt(shortNoticeStart, now).getTime()).toBe(shortNoticeStart.getTime());
+      expect(reminderDueAt(shortNoticeStart, baseNow).getTime()).toBe(shortNoticeStart.getTime());
     });
   });
 
@@ -271,19 +278,19 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
 
       const worker = createWorker();
       const otherWorker = createWorker();
-      const t0 = new Date();
 
       // Two concurrent workers claim the same job -> only one sends the first attempt (HTTP 503).
-      await Promise.all([worker.deliverPending(t0), otherWorker.deliverPending(t0)]);
+      await Promise.all([worker.deliverPending(), otherWorker.deliverPending()]);
       expect(callCount).toBe(1);
       const confirmationJob = jobs.find((job) => job.kind === "confirmation")!;
       expect(confirmationJob.processedAt).toBeNull();
       expect(confirmationJob.attempts).toBe(1);
-      expect(confirmationJob.dueAt.getTime()).toBe(t0.getTime() + 60_000);
+      expect(confirmationJob.dueAt.getTime()).toBe(baseNow.getTime() + 60_000);
 
       // Retry after backoff uses the exact same Idempotency-Key and marks delivered.
-      const t1 = new Date(t0.getTime() + 61_000);
-      await worker.deliverPending(t1);
+      const t1 = new Date(baseNow.getTime() + 61_000);
+      jest.setSystemTime(t1);
+      await worker.deliverPending();
       expect(callCount).toBe(2);
       expect(sentHeaders[0]["Idempotency-Key"]).toBe(confirmationJob.id);
       expect(sentHeaders[1]["Idempotency-Key"]).toBe(confirmationJob.id);
@@ -308,12 +315,15 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
       const newReminderAt = appointmentStart(day, "14:00").getTime() - reminderLeadMs;
 
       // At the old reminder time, nothing is sent yet.
-      await worker.deliverPending(new Date(originalReminderAt + 60_000));
+      jest.setSystemTime(new Date(originalReminderAt + 60_000));
+      await worker.deliverPending();
       expect(callCount).toBe(2);
 
       // At the new reminder time, reminder is delivered once with the updated startTime.
-      await worker.deliverPending(new Date(newReminderAt + 60_000));
-      await worker.deliverPending(new Date(newReminderAt + 120_000));
+      jest.setSystemTime(new Date(newReminderAt + 60_000));
+      await worker.deliverPending();
+      jest.setSystemTime(new Date(newReminderAt + 120_000));
+      await worker.deliverPending();
       expect(callCount).toBe(3);
       expect(sentBodies[2]).toMatchObject({
         kind: "reminder",
@@ -321,99 +331,114 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
         startTime: "14:00",
       });
       const reminderJob = jobs.find((job) => job.kind === "reminder")!;
-      expect(sentHeaders[2]["Idempotency-Key"]).toBe(`${reminderJob.id}:${day}T14:00`);
+      expect(sentHeaders[2]["Idempotency-Key"]).toBe(`${reminderJob.id}:g1`);
       expect(reminderJob.deliveryStatus).toBe("delivered");
     });
 
-    it("keeps a rescheduled reminder pending when an in-flight delivery resolves 200 OK", async () => {
+    it("aborts delivery without calling fetch when reschedule clears the lease between claim and read, then delivers the new slot once", async () => {
       await enqueueWhatsAppNotifications(mockPrisma, appointmentRecord);
       const confirmationJob = jobs.find((job) => job.kind === "confirmation")!;
-      confirmationJob.processedAt = new Date();
+      confirmationJob.processedAt = baseNow;
       confirmationJob.deliveryStatus = "delivered";
 
       const reminderJob = jobs.find((job) => job.kind === "reminder")!;
       const sentHeaders: Array<Record<string, string>> = [];
       const sentBodies: Array<Record<string, string>> = [];
-      let resolveFirstFetch!: (response: Response) => void;
-      let markFirstFetchStarted!: () => void;
-      const firstFetchStarted = new Promise<void>((resolve) => {
-        markFirstFetchStarted = resolve;
-      });
-      let callCount = 0;
-
-      jest.spyOn(global, "fetch").mockImplementation(((_url, init) => {
-        callCount += 1;
+      const fetchSpy = jest.spyOn(global, "fetch").mockImplementation((async (_url, init) => {
         sentHeaders.push(init?.headers as Record<string, string>);
         sentBodies.push(JSON.parse(String(init?.body)));
-        if (callCount === 1) {
-          markFirstFetchStarted();
-          return new Promise<Response>((resolve) => {
-            resolveFirstFetch = resolve;
-          });
-        }
-        return Promise.resolve({ ok: true, status: 200 } as Response);
+        return { ok: true, status: 200 } as Response;
       }) as typeof fetch);
 
+      // Simulate reschedule landing right after claim updateMany and before findFirst reads the row.
+      const originalFindFirst = mockPrisma.appointmentNotification.findFirst;
+      let injectedReschedule = false;
+      mockPrisma.appointmentNotification.findFirst = jest.fn().mockImplementation(async (args) => {
+        if (!injectedReschedule) {
+          injectedReschedule = true;
+          await appointments.reschedule(
+            { appointmentId: "appt-wa-1", businessId: "biz-1" },
+            "appt-wa-1",
+            { date: nextDay, startTime: "11:00", endTime: "11:30" },
+          );
+        }
+        return originalFindFirst(args);
+      });
+
       const worker = createWorker();
-      const originalReminderAt = appointmentStart(day, "12:00").getTime() - reminderLeadMs;
-      const newReminderAt = appointmentStart(day, "15:00").getTime() - reminderLeadMs;
+      const claimTime = new Date(appointmentStart(day, "12:00").getTime() - reminderLeadMs);
+      const newDueAt = new Date(appointmentStart(nextDay, "11:00").getTime() - reminderLeadMs);
 
-      const inFlight = worker.deliverPending(new Date(originalReminderAt + 60_000));
-      await firstFetchStarted;
+      jest.setSystemTime(claimTime);
+      await worker.deliverPending();
 
-      await appointments.reschedule(
-        { appointmentId: "appt-wa-1", businessId: "biz-1" },
-        "appt-wa-1",
-        { date: day, startTime: "15:00", endTime: "15:30" },
-      );
-
-      resolveFirstFetch({ ok: true, status: 200 } as Response);
-      await inFlight;
-
+      expect(fetchSpy).not.toHaveBeenCalled();
       expect(reminderJob.processedAt).toBeNull();
       expect(reminderJob.leaseUntil).toBeNull();
       expect(reminderJob.deliveryStatus).toBeNull();
       expect(reminderJob.attempts).toBe(0);
-      expect(reminderJob.dueAt.getTime()).toBe(newReminderAt);
+      expect(reminderJob.generation).toBe(1);
+      expect(reminderJob.dueAt.getTime()).toBe(newDueAt.getTime());
 
-      await worker.deliverPending(new Date(newReminderAt + 60_000));
-      expect(callCount).toBe(2);
-      expect(sentBodies[1]).toMatchObject({ kind: "reminder", startTime: "15:00" });
-      expect(sentHeaders[0]["Idempotency-Key"]).toBe(`${reminderJob.id}:${day}T12:00`);
-      expect(sentHeaders[1]["Idempotency-Key"]).toBe(`${reminderJob.id}:${day}T15:00`);
-      expect(sentHeaders[1]["Idempotency-Key"]).not.toBe(sentHeaders[0]["Idempotency-Key"]);
+      jest.setSystemTime(newDueAt);
+      await worker.deliverPending();
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(sentBodies[0]).toMatchObject({
+        kind: "reminder",
+        to: "5493515551234",
+        date: nextDay,
+        startTime: "11:00",
+      });
+      expect(sentHeaders[0]["Idempotency-Key"]).toBe(`${reminderJob.id}:g1`);
       expect(reminderJob.deliveryStatus).toBe("delivered");
+      expect(reminderJob.processedAt).toEqual(newDueAt);
     });
 
-    it.each([0, 5])(
-      "does not overwrite rescheduled dueAt or mark failed when an in-flight 503 finishes after reschedule (prior attempts=%i)",
-      async (priorAttempts) => {
+    it.each([
+      { label: "200 OK", priorAttempts: 0, response: { ok: true, status: 200 } },
+      { label: "retryable 503", priorAttempts: 0, response: { ok: false, status: 503 } },
+      { label: "terminal 503", priorAttempts: 5, response: { ok: false, status: 503 } },
+    ])(
+      "keeps rescheduled reminder pending when an in-flight delivery resolves $label, then delivers the new slot",
+      async ({ priorAttempts, response }) => {
         await enqueueWhatsAppNotifications(mockPrisma, appointmentRecord);
         const confirmationJob = jobs.find((job) => job.kind === "confirmation")!;
-        confirmationJob.processedAt = new Date();
+        confirmationJob.processedAt = baseNow;
         confirmationJob.deliveryStatus = "delivered";
 
         const reminderJob = jobs.find((job) => job.kind === "reminder")!;
         reminderJob.attempts = priorAttempts;
 
-        let resolveFirstFetch!: (response: Response) => void;
+        const sentHeaders: Array<Record<string, string>> = [];
+        const sentBodies: Array<Record<string, string>> = [];
+        let resolveFirstFetch!: (res: Response) => void;
         let markFirstFetchStarted!: () => void;
         const firstFetchStarted = new Promise<void>((resolve) => {
           markFirstFetchStarted = resolve;
         });
+        let callCount = 0;
 
-        jest.spyOn(global, "fetch").mockImplementation((() => {
-          markFirstFetchStarted();
-          return new Promise<Response>((resolve) => {
-            resolveFirstFetch = resolve;
-          });
+        jest.spyOn(global, "fetch").mockImplementation(((_url, init) => {
+          callCount += 1;
+          sentHeaders.push(init?.headers as Record<string, string>);
+          sentBodies.push(JSON.parse(String(init?.body)));
+          if (callCount === 1) {
+            markFirstFetchStarted();
+            return new Promise<Response>((resolve) => {
+              resolveFirstFetch = resolve;
+            });
+          }
+          return Promise.resolve({ ok: true, status: 200 } as Response);
         }) as typeof fetch);
 
+        const warnSpy = jest.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
         const worker = createWorker();
         const originalReminderAt = appointmentStart(day, "12:00").getTime() - reminderLeadMs;
         const newReminderAt = appointmentStart(day, "15:00").getTime() - reminderLeadMs;
 
-        const inFlight = worker.deliverPending(new Date(originalReminderAt + 60_000));
+        jest.setSystemTime(new Date(originalReminderAt + 60_000));
+        const inFlight = worker.deliverPending();
         await firstFetchStarted;
 
         await appointments.reschedule(
@@ -422,33 +447,245 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
           { date: day, startTime: "15:00", endTime: "15:30" },
         );
 
-        resolveFirstFetch({ ok: false, status: 503 } as Response);
+        resolveFirstFetch(response as Response);
         await inFlight;
 
+        if (response.ok) {
+          expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining(reminderJob.id));
+        }
         expect(reminderJob.processedAt).toBeNull();
         expect(reminderJob.leaseUntil).toBeNull();
         expect(reminderJob.deliveryStatus).toBeNull();
         expect(reminderJob.attempts).toBe(0);
+        expect(reminderJob.generation).toBe(1);
         expect(reminderJob.dueAt.getTime()).toBe(newReminderAt);
+
+        const secondDeliveryTime = new Date(newReminderAt + 60_000);
+        jest.setSystemTime(secondDeliveryTime);
+        await worker.deliverPending();
+
+        expect(callCount).toBe(2);
+        expect(sentBodies[1]).toMatchObject({
+          kind: "reminder",
+          to: "5493515551234",
+          startTime: "15:00",
+        });
+        expect(sentHeaders[0]["Idempotency-Key"]).toBe(`${reminderJob.id}:g0`);
+        expect(sentHeaders[1]["Idempotency-Key"]).toBe(`${reminderJob.id}:g1`);
+        expect(sentHeaders[1]["Idempotency-Key"]).not.toBe(sentHeaders[0]["Idempotency-Key"]);
+        expect(reminderJob.deliveryStatus).toBe("delivered");
+        expect(reminderJob.processedAt).toEqual(secondDeliveryTime);
       },
     );
 
+    it("delivers distinct generation keys (:g0, :g1, :g2) across sequential reschedules A (12:00) -> B (14:00) -> C (16:00)", async () => {
+      await enqueueWhatsAppNotifications(mockPrisma, appointmentRecord);
+      const confirmationJob = jobs.find((job) => job.kind === "confirmation")!;
+      confirmationJob.processedAt = baseNow;
+      confirmationJob.deliveryStatus = "delivered";
+
+      const reminderJob = jobs.find((job) => job.kind === "reminder")!;
+      const sentHeaders: Array<Record<string, string>> = [];
+      const sentBodies: Array<Record<string, string>> = [];
+      jest.spyOn(global, "fetch").mockImplementation((async (_url, init) => {
+        sentHeaders.push(init?.headers as Record<string, string>);
+        sentBodies.push(JSON.parse(String(init?.body)));
+        return { ok: true, status: 200 } as Response;
+      }) as typeof fetch);
+
+      const worker = createWorker();
+      const actor = { appointmentId: "appt-wa-1", businessId: "biz-1" };
+
+      jest.setSystemTime(
+        new Date(appointmentStart(day, "12:00").getTime() - reminderLeadMs + 60_000),
+      );
+      await worker.deliverPending();
+
+      jest.setSystemTime(
+        new Date(appointmentStart(day, "12:00").getTime() - reminderLeadMs + 120_000),
+      );
+      await appointments.reschedule(actor, "appt-wa-1", {
+        date: day,
+        startTime: "14:00",
+        endTime: "14:30",
+      });
+      jest.setSystemTime(
+        new Date(appointmentStart(day, "14:00").getTime() - reminderLeadMs + 60_000),
+      );
+      await worker.deliverPending();
+
+      jest.setSystemTime(
+        new Date(appointmentStart(day, "14:00").getTime() - reminderLeadMs + 120_000),
+      );
+      await appointments.reschedule(actor, "appt-wa-1", {
+        date: day,
+        startTime: "16:00",
+        endTime: "16:30",
+      });
+      jest.setSystemTime(
+        new Date(appointmentStart(day, "16:00").getTime() - reminderLeadMs + 60_000),
+      );
+      await worker.deliverPending();
+
+      expect(sentBodies).toHaveLength(3);
+      expect(sentBodies.map((body) => body.startTime)).toEqual(["12:00", "14:00", "16:00"]);
+      expect(sentHeaders.map((headers) => headers["Idempotency-Key"])).toEqual([
+        `${reminderJob.id}:g0`,
+        `${reminderJob.id}:g1`,
+        `${reminderJob.id}:g2`,
+      ]);
+      expect(new Set(sentHeaders.map((headers) => headers["Idempotency-Key"])).size).toBe(3);
+      expect(reminderJob.deliveryStatus).toBe("delivered");
+    });
+
+    it("increments generation across A -> B -> A so returning to the original slot uses :g2 instead of :g0", async () => {
+      await enqueueWhatsAppNotifications(mockPrisma, appointmentRecord);
+      const confirmationJob = jobs.find((job) => job.kind === "confirmation")!;
+      confirmationJob.processedAt = baseNow;
+      confirmationJob.deliveryStatus = "delivered";
+
+      const reminderJob = jobs.find((job) => job.kind === "reminder")!;
+      const sentHeaders: Array<Record<string, string>> = [];
+      const sentBodies: Array<Record<string, string>> = [];
+      jest.spyOn(global, "fetch").mockImplementation((async (_url, init) => {
+        sentHeaders.push(init?.headers as Record<string, string>);
+        sentBodies.push(JSON.parse(String(init?.body)));
+        return { ok: true, status: 200 } as Response;
+      }) as typeof fetch);
+
+      const worker = createWorker();
+      const actor = { appointmentId: "appt-wa-1", businessId: "biz-1" };
+
+      await appointments.reschedule(actor, "appt-wa-1", {
+        date: day,
+        startTime: "14:00",
+        endTime: "14:30",
+      });
+      expect(reminderJob.generation).toBe(1);
+
+      await appointments.reschedule(actor, "appt-wa-1", {
+        date: day,
+        startTime: "12:00",
+        endTime: "12:30",
+      });
+      expect(reminderJob.generation).toBe(2);
+
+      jest.setSystemTime(
+        new Date(appointmentStart(day, "12:00").getTime() - reminderLeadMs + 60_000),
+      );
+      await worker.deliverPending();
+
+      expect(sentBodies).toHaveLength(1);
+      expect(sentBodies[0]).toMatchObject({ kind: "reminder", startTime: "12:00" });
+      expect(sentHeaders[0]["Idempotency-Key"]).toBe(`${reminderJob.id}:g2`);
+      expect(sentHeaders[0]["Idempotency-Key"]).not.toBe(`${reminderJob.id}:g0`);
+      expect(reminderJob.deliveryStatus).toBe("delivered");
+    });
+
+    it("does not reset a delivered reminder or resend when rescheduling to the exact same slot", async () => {
+      await enqueueWhatsAppNotifications(mockPrisma, appointmentRecord);
+      const confirmationJob = jobs.find((job) => job.kind === "confirmation")!;
+      confirmationJob.processedAt = baseNow;
+      confirmationJob.deliveryStatus = "delivered";
+
+      const reminderJob = jobs.find((job) => job.kind === "reminder")!;
+      const fetchSpy = jest
+        .spyOn(global, "fetch")
+        .mockResolvedValue({ ok: true, status: 200 } as Response);
+
+      const worker = createWorker();
+      const deliveredAt = new Date(
+        appointmentStart(day, "12:00").getTime() - reminderLeadMs + 60_000,
+      );
+      jest.setSystemTime(deliveredAt);
+      await worker.deliverPending();
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(reminderJob.deliveryStatus).toBe("delivered");
+      expect(reminderJob.generation).toBe(0);
+
+      jest.setSystemTime(new Date(deliveredAt.getTime() + 60_000));
+      await appointments.reschedule(
+        { appointmentId: "appt-wa-1", businessId: "biz-1" },
+        "appt-wa-1",
+        { date: day, startTime: "12:00", endTime: "12:30" },
+      );
+
+      expect(reminderJob.deliveryStatus).toBe("delivered");
+      expect(reminderJob.processedAt).toEqual(deliveredAt);
+      expect(reminderJob.generation).toBe(0);
+
+      await worker.deliverPending();
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("documents current <24h reschedule behavior after reminder delivery: dueAt moves to start and is skipped at start", async () => {
+      await enqueueWhatsAppNotifications(mockPrisma, appointmentRecord);
+      const confirmationJob = jobs.find((job) => job.kind === "confirmation")!;
+      confirmationJob.processedAt = baseNow;
+      confirmationJob.deliveryStatus = "delivered";
+
+      const reminderJob = jobs.find((job) => job.kind === "reminder")!;
+      const fetchSpy = jest
+        .spyOn(global, "fetch")
+        .mockResolvedValue({ ok: true, status: 200 } as Response);
+
+      const worker = createWorker();
+      const deliveredAt = new Date(
+        appointmentStart(day, "12:00").getTime() - reminderLeadMs + 60_000,
+      );
+      jest.setSystemTime(deliveredAt);
+      await worker.deliverPending();
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(reminderJob.deliveryStatus).toBe("delivered");
+
+      // Reschedule to tomorrow 11:00 (<24h from current clock): reminderDueAt sets dueAt = start.
+      const rescheduleAt = new Date(
+        appointmentStart(day, "12:00").getTime() - reminderLeadMs + 3_600_000,
+      );
+      const newSlotStart = appointmentStart(day, "11:00");
+      jest.setSystemTime(rescheduleAt);
+      await appointments.reschedule(
+        { appointmentId: "appt-wa-1", businessId: "biz-1" },
+        "appt-wa-1",
+        { date: day, startTime: "11:00", endTime: "11:30" },
+      );
+
+      expect(reminderJob.generation).toBe(1);
+      expect(reminderJob.processedAt).toBeNull();
+      expect(reminderJob.deliveryStatus).toBeNull();
+      expect(reminderJob.dueAt.getTime()).toBe(newSlotStart.getTime());
+
+      // Before start, deliverPending does not send anything.
+      jest.setSystemTime(new Date(rescheduleAt.getTime() + 60_000));
+      await worker.deliverPending();
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(reminderJob.processedAt).toBeNull();
+
+      // At start, start <= now holds so deliverPending marks it skipped without sending.
+      jest.setSystemTime(newSlotStart);
+      await worker.deliverPending();
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(reminderJob.deliveryStatus).toBe("skipped");
+      expect(reminderJob.processedAt).toEqual(newSlotStart);
+    });
+
     it("postpones a reminder if appointment start moved later than job.dueAt", async () => {
-      const dueNow = new Date();
       jobs.push({
         id: "notif-reminder-early",
         appointmentId: appointmentRecord.id,
         kind: "reminder",
-        dueAt: dueNow,
+        dueAt: baseNow,
         leaseUntil: null,
         processedAt: null,
         deliveryStatus: null,
         attempts: 0,
+        generation: 0,
       });
       const fetchSpy = jest.spyOn(global, "fetch");
 
       const worker = createWorker();
-      await worker.deliverPending(dueNow);
+      await worker.deliverPending();
 
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(jobs[0].attempts).toBe(0);
@@ -459,22 +696,22 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
     });
 
     it("skips cancelled appointments and marks failed after reaching maxAttempts", async () => {
-      const now = new Date();
       appointmentRecord.status = "cancelled";
       jobs.push({
         id: "notif-cancelled",
         appointmentId: appointmentRecord.id,
         kind: "confirmation",
-        dueAt: now,
+        dueAt: baseNow,
         leaseUntil: null,
         processedAt: null,
         deliveryStatus: null,
         attempts: 0,
+        generation: 0,
       });
       const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue({ ok: false } as Response);
 
       const worker = createWorker();
-      await worker.deliverPending(now);
+      await worker.deliverPending();
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(jobs[0].deliveryStatus).toBe("skipped");
 
@@ -484,40 +721,42 @@ describe("AppointmentNotificationsService & queue (unit)", () => {
         id: "notif-exhausted",
         appointmentId: appointmentRecord.id,
         kind: "reminder",
-        dueAt: now,
+        dueAt: baseNow,
         leaseUntil: null,
         processedAt: null,
         deliveryStatus: null,
         attempts: 5,
+        generation: 0,
       });
       // Advance clock past reminderAt so reminder is actually attempted.
       const reminderDueNow = new Date(
         appointmentStart(day, "12:00").getTime() - reminderLeadMs + 60_000,
       );
-      await worker.deliverPending(reminderDueNow);
+      jest.setSystemTime(reminderDueNow);
+      await worker.deliverPending();
       expect(fetchSpy).toHaveBeenCalledTimes(1);
       expect(jobs[1].deliveryStatus).toBe("failed");
       expect(jobs[1].processedAt).toEqual(reminderDueNow);
     });
 
     it("refuses insecure non-localhost HTTP bridge configuration without sending requests", async () => {
-      const now = new Date();
       jobs.push({
         id: "notif-insecure",
         appointmentId: appointmentRecord.id,
         kind: "confirmation",
-        dueAt: now,
+        dueAt: baseNow,
         leaseUntil: null,
         processedAt: null,
         deliveryStatus: null,
         attempts: 0,
+        generation: 0,
       });
       const fetchSpy = jest.spyOn(global, "fetch");
 
       const insecureWorker = createWorker({
         WHATSAPP_DELIVERY_URL: "http://bridge.external.test/send",
       });
-      await insecureWorker.deliverPending(now);
+      await insecureWorker.deliverPending();
 
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(jobs[0].processedAt).toBeNull();

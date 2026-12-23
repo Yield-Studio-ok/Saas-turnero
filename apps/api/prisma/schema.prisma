@@ -254,6 +254,7 @@ model AppointmentNotification {
   processedAt    DateTime?   @map("processed_at")
   deliveryStatus String?     @map("delivery_status")
   attempts       Int         @default(0)
+  generation     Int         @default(0)
 
   @@unique([appointmentId, kind])
   @@index([processedAt, dueAt])

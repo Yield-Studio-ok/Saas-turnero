@@ -352,6 +352,7 @@ describe("AppointmentManagementService & Controller (unit)", () => {
           processedAt: null,
           deliveryStatus: null,
           attempts: 0,
+          generation: { increment: 1 },
         },
       });
     });

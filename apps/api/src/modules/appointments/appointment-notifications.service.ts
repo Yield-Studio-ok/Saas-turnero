@@ -74,12 +74,14 @@ export class AppointmentNotificationsService implements OnModuleInit, OnModuleDe
         if (!claim.count) continue;
         const where = { id: job.id, leaseUntil };
         try {
-          const { appointment } = await this.db.appointmentNotification.findUniqueOrThrow({
-            where: { id: job.id },
+          const notification = await this.db.appointmentNotification.findFirst({
+            where,
             include: {
               appointment: { include: { business: true, service: true } },
             },
           });
+          if (!notification) continue;
+          const { appointment } = notification;
           const start = appointmentStart(appointment.date, appointment.startTime);
           const phone = normalizeWhatsAppPhone(appointment.customerPhone);
           if (
@@ -106,14 +108,13 @@ export class AppointmentNotificationsService implements OnModuleInit, OnModuleDe
             appointmentId: appointment.id,
             businessId: appointment.businessId,
           });
+          // Residual ms window between read and fetch; a concurrent reschedule increments generation so the current slot is still delivered.
           const response = await fetch(endpoint, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
               "Idempotency-Key":
-                job.kind === "reminder"
-                  ? `${job.id}:${appointment.date}T${appointment.startTime}`
-                  : job.id,
+                job.kind === "reminder" ? `${job.id}:g${notification.generation}` : job.id,
               ...(secret ? { Authorization: `Bearer ${secret}` } : {}),
             },
             body: JSON.stringify({
@@ -130,10 +131,15 @@ export class AppointmentNotificationsService implements OnModuleInit, OnModuleDe
             signal: AbortSignal.timeout(8_000),
           });
           if (!response.ok) throw new Error("WhatsApp bridge rejected the request");
-          await this.db.appointmentNotification.updateMany({
+          const delivered = await this.db.appointmentNotification.updateMany({
             where,
             data: { processedAt: now, deliveryStatus: "delivered", leaseUntil: null },
           });
+          if (!delivered.count) {
+            this.logger.warn(
+              `WhatsApp notification ${job.id} lost its lease after delivery; state left untouched.`,
+            );
+          }
         } catch {
           const failed = job.attempts + 1 >= maxAttempts;
           const retryAt = new Date(now.getTime() + 60_000 * 2 ** job.attempts);

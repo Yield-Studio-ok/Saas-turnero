@@ -198,8 +198,8 @@ const url = process.env.APPOINTMENT_TEST_DATABASE_URL;
         expect(delivered.size).toBe(1);
         await worker.deliverPending(new Date(reminderAt + 60_000));
         await worker.deliverPending(new Date(reminderAt + 120_000));
-        // Reminder Idempotency-Key includes date+startTime so rescheduled reminders get a distinct key.
-        expect(requests[2]).toMatch(new RegExp(`:${day}T13:00$`));
+        // Reminder Idempotency-Key includes generation so rescheduled reminders get a distinct key.
+        expect(requests[2]).toMatch(/:g1$/);
         expect(delivered.size).toBe(2);
         expect([...delivered.values()]).toMatchObject([
           { kind: "confirmation", to: "5493515551234", startTime: "12:00" },
