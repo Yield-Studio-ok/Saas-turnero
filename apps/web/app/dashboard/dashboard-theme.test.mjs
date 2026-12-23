@@ -10,78 +10,95 @@ const DASHBOARD_DIR = path.dirname(fileURLToPath(import.meta.url));
 const THEME_CSS_PATH = path.join(DASHBOARD_DIR, "dashboard-theme.css");
 const PERFIL_PAGE_PATH = path.join(DASHBOARD_DIR, "perfil", "page.tsx");
 
-const DARK_SCOPE_HEADER =
-  '@scope ([data-dashboard-theme="dark"]) to ([data-dashboard-theme-isolate])';
-
-function normalizeWhitespace(value) {
-  return value.replace(/\s+/g, " ").trim();
+function isScreenMediaRule(rule) {
+  if (rule.type !== "media") return false;
+  const queries = rule.value.query?.mediaQueries ?? [];
+  return (
+    queries.length === 1 &&
+    queries[0].qualifier === null &&
+    queries[0].mediaType === "screen" &&
+    queries[0].condition === null
+  );
 }
 
-function splitTopLevelCommas(selectorList) {
-  const selectors = [];
-  let current = "";
-  let parenDepth = 0;
-  let bracketDepth = 0;
+function isSingleAttributeSelector(selectorList, name, expectedValue = null) {
+  if (!Array.isArray(selectorList) || selectorList.length !== 1) return false;
+  const components = selectorList[0];
+  if (!Array.isArray(components) || components.length !== 1) return false;
+  const [component] = components;
+  if (component?.type !== "attribute" || component.name !== name) return false;
+  if (expectedValue === null) return component.operation === null;
+  return (
+    component.operation?.operator === "equal" &&
+    component.operation?.value === expectedValue
+  );
+}
 
-  for (const ch of selectorList) {
-    if (ch === "(") parenDepth += 1;
-    else if (ch === ")") parenDepth -= 1;
-    else if (ch === "[") bracketDepth += 1;
-    else if (ch === "]") bracketDepth -= 1;
+function isDarkIsolatedScopeRule(rule) {
+  if (rule.type !== "scope") return false;
+  return (
+    isSingleAttributeSelector(rule.value.scopeStart, "data-dashboard-theme", "dark") &&
+    isSingleAttributeSelector(rule.value.scopeEnd, "data-dashboard-theme-isolate")
+  );
+}
 
-    if (ch === "," && parenDepth === 0 && bracketDepth === 0) {
-      selectors.push(current.trim());
-      current = "";
-    } else {
-      current += ch;
+function isRootScopeSelector(selectors) {
+  return (
+    Array.isArray(selectors) &&
+    selectors.some(
+      (selector) =>
+        selector.length === 1 &&
+        selector[0]?.type === "pseudo-class" &&
+        selector[0]?.kind === "scope",
+    )
+  );
+}
+
+function analyzeThemeCss(css, filename = THEME_CSS_PATH) {
+  const scopedStyleRules = [];
+  const unscopedStyleRules = [];
+
+  function walk(rules, inScreenMedia, inDarkScope) {
+    for (const rule of rules) {
+      if (rule.type === "style") {
+        if (inScreenMedia && inDarkScope) {
+          scopedStyleRules.push(rule.value);
+        } else {
+          unscopedStyleRules.push({
+            line: rule.value.loc?.line ?? null,
+            selectors: rule.value.selectors,
+          });
+        }
+        if (Array.isArray(rule.value.rules) && rule.value.rules.length > 0) {
+          walk(rule.value.rules, inScreenMedia, inDarkScope);
+        }
+      } else if (rule.type === "media") {
+        walk(rule.value.rules ?? [], inScreenMedia || isScreenMediaRule(rule), inDarkScope);
+      } else if (rule.type === "scope") {
+        walk(rule.value.rules ?? [], inScreenMedia, inDarkScope || isDarkIsolatedScopeRule(rule));
+      } else if (Array.isArray(rule.value?.rules)) {
+        walk(rule.value.rules, inScreenMedia, inDarkScope);
+      }
     }
   }
 
-  if (current.trim()) selectors.push(current.trim());
-  assert.equal(parenDepth, 0, `Unbalanced parentheses in selector list: ${selectorList}`);
-  assert.equal(bracketDepth, 0, `Unbalanced brackets in selector list: ${selectorList}`);
-  return selectors;
+  transform({
+    filename,
+    code: Buffer.from(css),
+    errorRecovery: false,
+    visitor: {
+      StyleSheet(sheet) {
+        walk(sheet.rules, false, false);
+      },
+    },
+  });
+
+  return { scopedStyleRules, unscopedStyleRules };
 }
 
-function extractStyleRules(css) {
-  const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  const rules = [];
-
-  function walk(input, atRules) {
-    let i = 0;
-    while (i < input.length) {
-      while (i < input.length && /\s/.test(input[i])) i += 1;
-      if (i >= input.length) break;
-
-      const braceStart = input.indexOf("{", i);
-      if (braceStart === -1) break;
-
-      const header = normalizeWhitespace(input.slice(i, braceStart));
-      let depth = 1;
-      let j = braceStart + 1;
-      while (j < input.length && depth > 0) {
-        if (input[j] === "{") depth += 1;
-        else if (input[j] === "}") depth -= 1;
-        j += 1;
-      }
-      assert.equal(depth, 0, `Unbalanced braces starting at: ${header}`);
-
-      const body = input.slice(braceStart + 1, j - 1);
-      if (header.startsWith("@")) {
-        walk(body, [...atRules, header]);
-      } else {
-        rules.push({
-          atRules,
-          selectors: splitTopLevelCommas(header).map(normalizeWhitespace),
-          body,
-        });
-      }
-      i = j;
-    }
-  }
-
-  walk(withoutComments, []);
-  return rules;
+function getAllDeclarations(styleRule) {
+  const { declarations = [], importantDeclarations = [] } = styleRule.declarations ?? {};
+  return [...declarations, ...importantDeclarations];
 }
 
 test("perfil/page.tsx aisla la Vista Previa en Vivo del tema oscuro del dashboard", () => {
@@ -110,9 +127,8 @@ test("perfil/page.tsx aisla la Vista Previa en Vivo del tema oscuro del dashboar
   );
 });
 
-test("dashboard-theme.css usa @scope con límite [data-dashboard-theme-isolate] sin exclusiones :not repetidas", () => {
+test("dashboard-theme.css encierra toda regla de estilo en @media screen + @scope y detecta fugas", () => {
   const css = readFileSync(THEME_CSS_PATH, "utf8");
-  const rules = extractStyleRules(css);
 
   assert.doesNotMatch(
     css,
@@ -120,33 +136,64 @@ test("dashboard-theme.css usa @scope con límite [data-dashboard-theme-isolate] 
     "dashboard-theme.css no debe repetir exclusiones :not([data-dashboard-theme-isolate]...)",
   );
 
-  const scopedRules = rules.filter(
-    (rule) => rule.atRules.includes("@media screen") && rule.atRules.includes(DARK_SCOPE_HEADER),
+  const { scopedStyleRules, unscopedStyleRules } = analyzeThemeCss(css);
+  assert.deepEqual(
+    unscopedStyleRules,
+    [],
+    `No debe haber reglas de estilo fuera de @media screen + @scope: ${JSON.stringify(unscopedStyleRules)}`,
   );
   assert.ok(
-    scopedRules.length > 10,
-    `Se esperaban reglas dentro de @media screen y ${DARK_SCOPE_HEADER}`,
+    scopedStyleRules.length > 10,
+    "Se esperaban reglas dentro de @media screen y @scope ([data-dashboard-theme=\"dark\"]) to ([data-dashboard-theme-isolate])",
   );
 
-  const rootScopeRule = scopedRules.find((rule) => rule.selectors.includes(":scope"));
+  const rootScopeRule = scopedStyleRules.find((rule) => isRootScopeSelector(rule.selectors));
   assert.ok(rootScopeRule, "Se esperaba una regla :scope dentro del @scope para la raíz oscura");
-  assert.match(rootScopeRule.body, /color-scheme:\s*dark\s*;/);
-  assert.match(rootScopeRule.body, /--dashboard-canvas:/);
-  assert.match(rootScopeRule.body, /background-color:\s*var\(--dashboard-canvas\)\s*;/);
-  assert.match(rootScopeRule.body, /color:\s*var\(--dashboard-title\)\s*;/);
 
-  const rulesOutsideScope = rules.filter((rule) => !rule.atRules.includes(DARK_SCOPE_HEADER));
-  for (const rule of rulesOutsideScope) {
-    for (const selector of rule.selectors) {
-      if (selector.includes('[data-dashboard-theme="dark"]')) {
-        assert.equal(
-          selector,
-          '[data-dashboard-theme="dark"]',
-          `No deben quedar reglas descendientes de [data-dashboard-theme="dark"] fuera de @scope: ${selector}`,
-        );
-      }
-    }
-  }
+  const rootDecls = getAllDeclarations(rootScopeRule);
+  assert.ok(
+    rootDecls.some((d) => d.property === "color-scheme" && d.value?.dark === true),
+    ":scope debe declarar color-scheme: dark",
+  );
+  assert.ok(
+    rootDecls.some((d) => d.property === "custom" && d.value?.name === "--dashboard-canvas"),
+    ":scope debe definir --dashboard-canvas",
+  );
+  assert.ok(
+    rootDecls.some(
+      (d) =>
+        d.property === "unparsed" &&
+        d.value?.propertyId?.property === "background-color" &&
+        d.value?.value?.some((token) => token.type === "var" && token.value?.name?.ident === "--dashboard-canvas"),
+    ),
+    ":scope debe declarar background-color: var(--dashboard-canvas)",
+  );
+  assert.ok(
+    rootDecls.some(
+      (d) =>
+        d.property === "unparsed" &&
+        d.value?.propertyId?.property === "color" &&
+        d.value?.value?.some((token) => token.type === "var" && token.value?.name?.ident === "--dashboard-title"),
+    ),
+    ":scope debe declarar color: var(--dashboard-title)",
+  );
+
+  // Casos negativos: el detector debe reportar fugas fuera de @scope (top-level o solo dentro de @media).
+  const topLevelLeak = analyzeThemeCss(`${css}\n.bg-white{background:#fff}`);
+  assert.equal(
+    topLevelLeak.unscopedStyleRules.length,
+    1,
+    "El detector debe reportar una regla top-level agregada fuera de @scope",
+  );
+
+  const mediaOnlyLeak = analyzeThemeCss(
+    `${css}\n@media screen { [data-dashboard-theme="dark"] .bg-white { background: #fff; } }`,
+  );
+  assert.equal(
+    mediaOnlyLeak.unscopedStyleRules.length,
+    1,
+    "El detector debe reportar una regla dentro de @media screen pero fuera de @scope",
+  );
 });
 
 test("dashboard-theme.css compila limpio con lightningcss en modo estricto", () => {
