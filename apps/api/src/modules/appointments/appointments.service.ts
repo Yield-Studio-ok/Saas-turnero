@@ -690,8 +690,14 @@ export class AppointmentsService {
         data: { date: slot.date, startTime: slot.startTime, endTime: slot.endTime },
       });
       await tx.appointmentNotification.updateMany({
-        where: { appointmentId: id, kind: "reminder", processedAt: null },
-        data: { dueAt: reminderDueAt(appointmentStart(slot.date, slot.startTime)) },
+        where: { appointmentId: id, kind: "reminder" },
+        data: {
+          dueAt: reminderDueAt(appointmentStart(slot.date, slot.startTime)),
+          leaseUntil: null,
+          processedAt: null,
+          deliveryStatus: null,
+          attempts: 0,
+        },
       });
       return updated;
     });

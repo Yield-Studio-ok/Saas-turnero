@@ -628,11 +628,9 @@ describe("Appointments", () => {
         effectiveDuration: 60,
       });
 
-      // 4) getManagedAppointmentSlots ofrece slots de 60 min; 90 min da 400; reprogramar con 60 min desde recepción tiene éxito
-      const managedSlots = await service.getManagedAppointmentSlots(
-        { appointmentId: created.id, businessId: "biz-1" },
-        futureDate,
-      );
+      // 4) getManagedAppointmentSlots ofrece slots de 60 min; 90 min da 400 y 60 min reprograma tanto desde recepción como por enlace público
+      const publicLinkAccess = { appointmentId: created.id, businessId: "biz-1" };
+      const managedSlots = await service.getManagedAppointmentSlots(publicLinkAccess, futureDate);
       expect(managedSlots).toEqual([
         { startTime: "09:00", endTime: "10:00" },
         { startTime: "10:00", endTime: "11:00" },
@@ -657,6 +655,27 @@ describe("Appointments", () => {
         date: futureDate,
         startTime: "10:00",
         endTime: "11:00",
+      });
+
+      await expect(
+        service.reschedule(publicLinkAccess, created.id, {
+          date: futureDate,
+          startTime: "10:00",
+          endTime: "11:30",
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.reschedule(publicLinkAccess, created.id, {
+          date: futureDate,
+          startTime: "11:00",
+          endTime: "12:00",
+        }),
+      ).resolves.toMatchObject({
+        date: futureDate,
+        startTime: "11:00",
+        endTime: "12:00",
+        agreedPrice: 15000,
       });
 
       // 5) Cancelar el turno -> acredita $15.000 (precio pactado), NO $25.000

@@ -345,8 +345,14 @@ describe("AppointmentManagementService & Controller (unit)", () => {
         new Date(`${day}T10:30:00-03:00`).getTime() - 24 * 60 * 60 * 1000,
       );
       expect(mockPrisma.appointmentNotification.updateMany).toHaveBeenCalledWith({
-        where: { appointmentId: "appt-target", kind: "reminder", processedAt: null },
-        data: { dueAt: expectedReminderAt },
+        where: { appointmentId: "appt-target", kind: "reminder" },
+        data: {
+          dueAt: expectedReminderAt,
+          leaseUntil: null,
+          processedAt: null,
+          deliveryStatus: null,
+          attempts: 0,
+        },
       });
     });
   });

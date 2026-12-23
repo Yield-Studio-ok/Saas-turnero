@@ -110,7 +110,10 @@ export class AppointmentNotificationsService implements OnModuleInit, OnModuleDe
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              "Idempotency-Key": job.id,
+              "Idempotency-Key":
+                job.kind === "reminder"
+                  ? `${job.id}:${appointment.date}T${appointment.startTime}`
+                  : job.id,
               ...(secret ? { Authorization: `Bearer ${secret}` } : {}),
             },
             body: JSON.stringify({

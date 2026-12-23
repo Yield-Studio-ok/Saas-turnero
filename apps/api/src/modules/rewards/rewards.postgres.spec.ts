@@ -1,8 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../prisma/prisma.service";
+import { bookingDayOfWeek } from "../../utils/availability.engine";
 import { AppointmentsService } from "../appointments/appointments.service";
 import { ReviewsService } from "../reviews/reviews.service";
 import { RewardsService } from "./rewards.service";
+
+function mondayOffset(weeks: number, from = new Date()): string {
+  const daysSinceMonday = (from.getUTCDay() + 6) % 7;
+  const mondayMs =
+    Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate() - daysSinceMonday) +
+    weeks * 7 * 86_400_000;
+  return new Date(mondayMs).toISOString().slice(0, 10);
+}
 
 // Use a migrated, isolated PostgreSQL database. No shared database is picked up implicitly.
 jest.setTimeout(60000);
@@ -20,8 +29,8 @@ const url = process.env.REWARDS_TEST_DATABASE_URL;
   const otherBusiness = randomUUID();
   const employeeIds = [randomUUID(), randomUUID()];
   const serviceId = randomUUID();
-  const pastDate = "2026-01-05";
-  const futureDate = "2027-01-04";
+  const pastDate = mondayOffset(-2);
+  const futureDate = mondayOffset(2);
   let rewardId: string;
 
   const booking = (
@@ -41,6 +50,8 @@ const url = process.env.REWARDS_TEST_DATABASE_URL;
   });
 
   beforeAll(async () => {
+    expect(bookingDayOfWeek(pastDate)).toBe(1);
+    expect(bookingDayOfWeek(futureDate)).toBe(1);
     for (const user of [owner, otherOwner]) {
       await db.user.create({ data: { id: user.uid, email: user.email, role: "owner" } });
     }
